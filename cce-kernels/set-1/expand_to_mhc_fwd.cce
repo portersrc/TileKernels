@@ -1,17 +1,18 @@
 #include <acl/acl.h>
-
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 
 __simd_vf__ inline void expand_to_mhc_fwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t x_ub_version_counter_1) {
   vector_bool mask = asc_create_mask_b32(PAT_ALL);
   for (int32_t c = 0; c < 16; ++c) {
-    auto xb = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 1024) + ((x_ub_version_counter_1 % 7) * 1024)) + (c * 64)) + 28672)])), 0);
-    simd_inst::vsts_norm(xb, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64))])), 0, mask);
-    simd_inst::vsts_norm(xb, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 1024)])), 0, mask);
-    simd_inst::vsts_norm(xb, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 2048)])), 0, mask);
-    simd_inst::vsts_norm(xb, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 3072)])), 0, mask);
+    vector_f32 xb;
+    asc_loadalign(xb, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 1024) + ((x_ub_version_counter_1 % 7) * 1024)) + (c * 64)) + 28672)])), 0);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64))])), xb, 0, mask);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 1024)])), xb, 0, mask);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 2048)])), xb, 0, mask);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((7 & ((x_ub_version_counter_1 % 7) >> 31)) * 4096) + ((x_ub_version_counter_1 % 7) * 4096)) + (c * 64)) + 3072)])), xb, 0, mask);
   }
 }
 
