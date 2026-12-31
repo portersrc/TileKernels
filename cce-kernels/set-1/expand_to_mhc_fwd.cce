@@ -1,6 +1,9 @@
+#include <acl/acl.h>
+
 #include <tl_templates/ascend/common.h>
 #include <tl_templates/ascend/debug.h>
 #include <tl_templates/ascend/simd_inst.h>
+
 __simd_vf__ inline void expand_to_mhc_fwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t x_ub_version_counter_1) {
   vector_bool mask = asc_create_mask_b32(PAT_ALL);
   for (int32_t c = 0; c < 16; ++c) {
@@ -63,3 +66,106 @@ extern "C" __global__ __vector__ void expand_to_mhc_fwd_asc_kernel(__gm__ float*
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(6));
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 8;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kMhc = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kInputElems = (int64_t)kNumTokens * kHidden;
+  constexpr int64_t kOutputElems = (int64_t)kNumTokens * kMhc * kHidden;
+  constexpr size_t kBytesX = (size_t)kInputElems * sizeof(float);
+  constexpr size_t kBytesO = (size_t)kOutputElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_o = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_o, kBytesO);
+  aclrtMallocHost((void**)&h_want, kBytesO);
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t h = 0; h < kHidden; ++h) {
+      const int64_t idx = (int64_t)t * kHidden + h;
+      const float value = (float)(((idx % 2048) - 1024) * 0.25);
+      h_x[idx] = value;
+      for (int32_t m = 0; m < kMhc; ++m) {
+        h_want[((int64_t)t * kMhc + m) * kHidden + h] = value;
+      }
+    }
+  }
+  for (int64_t i = 0; i < kOutputElems; ++i) {
+    h_o[i] = kSentinel;
+  }
+
+  void* d_x = nullptr;
+  void* d_o = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_o, kBytesO, ACL_MEM_MALLOC_HUGE_FIRST);
+
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_o, kBytesO, h_o, kBytesO, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  expand_to_mhc_fwd_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_o, (float*)d_x, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_o, kBytesO, d_o, kBytesO, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  int first_bad = -1;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kOutputElems; ++i) {
+    const float got = h_o[i];
+    const float want = h_want[i];
+    if (got == kSentinel) {
+      ++unwritten;
+    }
+    const double diff = (double)got - (double)want;
+    const double abs_err = diff < 0.0 ? -diff : diff;
+    if (abs_err > max_abs) {
+      max_abs = abs_err;
+    }
+    if (got != want) {
+      if (mismatches < 8) {
+        const int64_t token = i / ((int64_t)kMhc * kHidden);
+        const int64_t rem = i % ((int64_t)kMhc * kHidden);
+        const int32_t mhc = (int32_t)(rem / kHidden);
+        const int32_t h = (int32_t)(rem % kHidden);
+        printf("O[%lld][%d][%d] (elem %lld): got %.9g, expected %.9g\n",
+               (long long)token, mhc, h, (long long)i, got, want);
+      }
+      if (first_bad < 0) {
+        first_bad = (int)i;
+      }
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("expand_to_mhc_fwd: tokens=%d hidden=%d mhc=%d  elems=%lld  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kHidden, kMhc, (long long)kOutputElems, mismatches, unwritten, max_abs,
+         ok ? "PASS" : "FAIL");
+  if (!ok) {
+    printf("FAIL: first bad element index=%d\n", first_bad);
+  }
+
+  aclrtFree(d_x);
+  aclrtFree(d_o);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_o);
+  aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}
