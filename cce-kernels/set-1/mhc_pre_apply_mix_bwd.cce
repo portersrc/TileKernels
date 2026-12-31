@@ -1,0 +1,155 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  auto zero = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55296])), 0, v);
+  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55360])), 0, v);
+  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55424])), 0, v);
+  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55488])), 0, v);
+}
+
+__simd_vf__ inline void mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_1(__ubuf__ uint8_t* buf_dyn_shmem, int32_t mix_ub_version_counter_2, int32_t o_grad_ub_version_counter_1) {
+  vector_f32 mix_reg[4];
+  vector_f32 mix_grad_reg;
+  vector_f32 x_grad_f32;
+  mix_reg[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55552)])), 0);
+  mix_reg[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55553)])), 0);
+  mix_reg[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55554)])), 0);
+  mix_reg[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55555)])), 0);
+  mix_grad_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55296])), 0);
+  for (int32_t c = 0; c < 32; ++c) {
+    auto o_grad_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c * 64)) + 49152)])), 0);
+    auto x_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64))])), 0);
+    x_grad_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 24576)])), 0);
+    vector_bool v = asc_create_mask_b32(PAT_ALL);
+    simd_inst::vmula((&(x_grad_f32)), o_grad_f32, mix_reg[0], v, MODE_ZEROING);
+    auto val = x_grad_f32;
+    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 24576)])), 0, v);
+    simd_inst::vmula((&(mix_grad_reg)), o_grad_f32, x_f32, v, MODE_ZEROING);
+  }
+  vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(mix_grad_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55296])), 0, v_1);
+  mix_grad_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55360])), 0);
+  for (int32_t c_1 = 0; c_1 < 32; ++c_1) {
+    auto o_grad_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c_1 * 64)) + 49152)])), 0);
+    auto x_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_1 * 64)) + 2048)])), 0);
+    x_grad_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_1 * 64)) + 26624)])), 0);
+    vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
+    simd_inst::vmula((&(x_grad_f32)), o_grad_f32_1, mix_reg[1], v_2, MODE_ZEROING);
+    auto val_1 = x_grad_f32;
+    simd_inst::vsts_norm(val_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_1 * 64)) + 26624)])), 0, v_2);
+    simd_inst::vmula((&(mix_grad_reg)), o_grad_f32_1, x_f32_1, v_2, MODE_ZEROING);
+  }
+  vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(mix_grad_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55360])), 0, v_3);
+  mix_grad_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55424])), 0);
+  for (int32_t c_2 = 0; c_2 < 32; ++c_2) {
+    auto o_grad_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c_2 * 64)) + 49152)])), 0);
+    auto x_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_2 * 64)) + 4096)])), 0);
+    x_grad_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_2 * 64)) + 28672)])), 0);
+    vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
+    simd_inst::vmula((&(x_grad_f32)), o_grad_f32_2, mix_reg[2], v_4, MODE_ZEROING);
+    auto val_2 = x_grad_f32;
+    simd_inst::vsts_norm(val_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_2 * 64)) + 28672)])), 0, v_4);
+    simd_inst::vmula((&(mix_grad_reg)), o_grad_f32_2, x_f32_2, v_4, MODE_ZEROING);
+  }
+  vector_bool v_5 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(mix_grad_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55424])), 0, v_5);
+  mix_grad_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55488])), 0);
+  for (int32_t c_3 = 0; c_3 < 32; ++c_3) {
+    auto o_grad_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c_3 * 64)) + 49152)])), 0);
+    auto x_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_3 * 64)) + 6144)])), 0);
+    x_grad_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_3 * 64)) + 30720)])), 0);
+    vector_bool v_6 = asc_create_mask_b32(PAT_ALL);
+    simd_inst::vmula((&(x_grad_f32)), o_grad_f32_3, mix_reg[3], v_6, MODE_ZEROING);
+    auto val_3 = x_grad_f32;
+    simd_inst::vsts_norm(val_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c_3 * 64)) + 30720)])), 0, v_6);
+    simd_inst::vmula((&(mix_grad_reg)), o_grad_f32_3, x_f32_3, v_6, MODE_ZEROING);
+  }
+  vector_bool v_7 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(mix_grad_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55488])), 0, v_7);
+}
+
+__simd_vf__ inline void mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_2(__ubuf__ uint8_t* buf_dyn_shmem, int32_t mix_ub_version_counter_2) {
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55296])), 0), v, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55576)])), 0, v);
+  vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55360])), 0), v_1, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55577)])), 0, v_1);
+  vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55424])), 0), v_2, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55578)])), 0, v_2);
+  vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[55488])), 0), v_3, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55579)])), 0, v_3);
+}
+
+extern "C" __global__ __vector__ void mhc_pre_apply_mix_bwd_asc_kernel(__gm__ float* mix, __gm__ float* mix_grad, __gm__ float* o_grad, __gm__ float* x, __gm__ float* x_grad, int32_t num_tokens) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  int32_t o_grad_ub_version_counter_1 = 0;
+  int32_t mix_ub_version_counter_2 = 0;
+  asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(3));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(4));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(5));
+  o_grad_ub_version_counter_1 = 0;
+  mix_ub_version_counter_2 = 0;
+  for (int32_t w = 0; w < ((num_tokens + 63) >> 6); ++w) {
+    if (((w * 64) + ((int32_t)block_idx)) < num_tokens) {
+      asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+      asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55552)]))), (__gm__ uint8_t*)((&(mix[((((int64_t)w) * (int64_t)256) + (((int64_t)((int32_t)block_idx)) * (int64_t)4))]))), 1, 16, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16, 16);
+      asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+      mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_0(buf_dyn_shmem);
+      for (int32_t pid_h = 0; pid_h < 2; ++pid_h) {
+        asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192))]))), (__gm__ uint8_t*)((&(x[(((((int64_t)w) * (int64_t)1048576) + (((int64_t)((int32_t)block_idx)) * (int64_t)16384)) + (((int64_t)pid_h) * (int64_t)2048))]))), 4, 8192, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16384, 8192);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + 49152)]))), (__gm__ uint8_t*)((&(o_grad[(((((int64_t)w) * (int64_t)262144) + (((int64_t)((int32_t)block_idx)) * (int64_t)4096)) + (((int64_t)pid_h) * (int64_t)2048))]))), 1, 8192, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 8192, 8192);
+        asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + 24576)]))), (__gm__ uint8_t*)((&(x_grad[(((((int64_t)w) * (int64_t)1048576) + (((int64_t)((int32_t)block_idx)) * (int64_t)16384)) + (((int64_t)pid_h) * (int64_t)2048))]))), 4, 8192, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16384, 8192);
+        asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        if (pid_h == 0) {
+          asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+        }
+        asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_1(buf_dyn_shmem, mix_ub_version_counter_2, o_grad_ub_version_counter_1);
+        asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        if (pid_h == 1) {
+          asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+        }
+        asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad[(((((int64_t)w) * (int64_t)1048576) + (((int64_t)((int32_t)block_idx)) * (int64_t)16384)) + (((int64_t)pid_h) * (int64_t)2048))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + 24576)]))), 4, 8192, static_cast<asc_store_l2_cache_mode>(4), 16384, 8192);
+        asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) + (o_grad_ub_version_counter_1 % 3))));
+        o_grad_ub_version_counter_1 = (o_grad_ub_version_counter_1 + 1);
+      }
+      asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3))));
+      mhc_pre_apply_mix_bwd_asc_kernel_simd_vf_2(buf_dyn_shmem, mix_ub_version_counter_2);
+      asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+      asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3)) + 3)));
+      asc_copy_ub2gm_align((__gm__ uint8_t*)((&(mix_grad[((((int64_t)w) * (int64_t)256) + (((int64_t)((int32_t)block_idx)) * (int64_t)4))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_2 % 3) >> 31)) * 8) + ((mix_ub_version_counter_2 % 3) * 8)) + 55576)]))), 1, 16, static_cast<asc_store_l2_cache_mode>(4), 16, 16);
+      asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(((3 & ((mix_ub_version_counter_2 % 3) >> 31)) + (mix_ub_version_counter_2 % 3))));
+      mix_ub_version_counter_2 = (mix_ub_version_counter_2 + 1);
+    }
+  }
+  asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(3));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(4));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(5));
+}
+

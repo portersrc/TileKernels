@@ -1,0 +1,169 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void mhc_multilayer_recompute_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t l) {
+  vector_f32 pre_mix[4];
+  vector_f32 post_mix[4];
+  vector_f32 comb_mix[16];
+  vector_f32 residual[4];
+  vector_f32 output[4];
+  vector_f32 layer_input;
+  pre_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49184)])), 0);
+  post_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49200)])), 0);
+  pre_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49185)])), 0);
+  post_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49201)])), 0);
+  pre_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49186)])), 0);
+  post_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49202)])), 0);
+  pre_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49187)])), 0);
+  post_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49203)])), 0);
+  comb_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49152)])), 0);
+  comb_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49153)])), 0);
+  comb_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49154)])), 0);
+  comb_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49155)])), 0);
+  comb_mix[4] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49156)])), 0);
+  comb_mix[5] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49157)])), 0);
+  comb_mix[6] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49158)])), 0);
+  comb_mix[7] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49159)])), 0);
+  comb_mix[8] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49160)])), 0);
+  comb_mix[9] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49161)])), 0);
+  comb_mix[10] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49162)])), 0);
+  comb_mix[11] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49163)])), 0);
+  comb_mix[12] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49164)])), 0);
+  comb_mix[13] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49165)])), 0);
+  comb_mix[14] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49166)])), 0);
+  comb_mix[15] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49167)])), 0);
+  for (int32_t chunk_index = 0; chunk_index < 64; ++chunk_index) {
+    residual[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16384) + (chunk_index * 64))])), 0);
+    residual[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((l * 16384) + (chunk_index * 64)) + 4096)])), 0);
+    residual[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((l * 16384) + (chunk_index * 64)) + 8192)])), 0);
+    residual[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((l * 16384) + (chunk_index * 64)) + 12288)])), 0);
+    vector_bool v = asc_create_mask_b32(PAT_ALL);
+    layer_input = simd_inst::vmul(residual[0], pre_mix[0], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[1], pre_mix[1], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[2], pre_mix[2], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[3], pre_mix[3], v, MODE_ZEROING);
+    auto val = layer_input;
+    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((l * 4096) + (chunk_index * 64)) + 40960)])), 0, v);
+    auto layer_output = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((l * 4096) + (chunk_index * 64)) + 32768)])), 0);
+    output[0] = simd_inst::vmul(layer_output, post_mix[0], v, MODE_ZEROING);
+    output[1] = simd_inst::vmul(layer_output, post_mix[1], v, MODE_ZEROING);
+    output[2] = simd_inst::vmul(layer_output, post_mix[2], v, MODE_ZEROING);
+    output[3] = simd_inst::vmul(layer_output, post_mix[3], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[0])), residual[0], comb_mix[0], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[1])), residual[0], comb_mix[1], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[2])), residual[0], comb_mix[2], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[3])), residual[0], comb_mix[3], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[0])), residual[1], comb_mix[4], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[1])), residual[1], comb_mix[5], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[2])), residual[1], comb_mix[6], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[3])), residual[1], comb_mix[7], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[0])), residual[2], comb_mix[8], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[1])), residual[2], comb_mix[9], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[2])), residual[2], comb_mix[10], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[3])), residual[2], comb_mix[11], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[0])), residual[3], comb_mix[12], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[1])), residual[3], comb_mix[13], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[2])), residual[3], comb_mix[14], v, MODE_ZEROING);
+    simd_inst::vmula((&(output[3])), residual[3], comb_mix[15], v, MODE_ZEROING);
+    auto val_1 = output[0];
+    simd_inst::vsts_norm(val_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((chunk_index * 64) + 16384) - (l * 16384))])), 0, v);
+    auto val_2 = output[1];
+    simd_inst::vsts_norm(val_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((chunk_index * 64) + 20480) - (l * 16384))])), 0, v);
+    auto val_3 = output[2];
+    simd_inst::vsts_norm(val_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((chunk_index * 64) + 24576) - (l * 16384))])), 0, v);
+    auto val_4 = output[3];
+    simd_inst::vsts_norm(val_4, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((chunk_index * 64) + 28672) - (l * 16384))])), 0, v);
+  }
+}
+
+__simd_vf__ inline void mhc_multilayer_recompute_asc_kernel_simd_vf_1(__ubuf__ uint8_t* buf_dyn_shmem) {
+  vector_f32 pre_mix[4];
+  vector_f32 residual[4];
+  vector_f32 layer_input;
+  pre_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[49184])), 0);
+  pre_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[49185])), 0);
+  pre_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[49186])), 0);
+  pre_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[49187])), 0);
+  for (int32_t chunk_index = 0; chunk_index < 64; ++chunk_index) {
+    residual[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(chunk_index * 64)])), 0);
+    residual[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk_index * 64) + 4096)])), 0);
+    residual[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk_index * 64) + 8192)])), 0);
+    residual[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk_index * 64) + 12288)])), 0);
+    vector_bool v = asc_create_mask_b32(PAT_ALL);
+    layer_input = simd_inst::vmul(residual[0], pre_mix[0], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[1], pre_mix[1], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[2], pre_mix[2], v, MODE_ZEROING);
+    simd_inst::vmula((&(layer_input)), residual[3], pre_mix[3], v, MODE_ZEROING);
+    auto val = layer_input;
+    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk_index * 64) + 40960)])), 0, v);
+  }
+}
+
+extern "C" __global__ __vector__ void mhc_multilayer_recompute_asc_kernel(__gm__ int64_t* comb_mix_ptrs, __gm__ float* initial_residual, __gm__ int64_t* layer_input_ptrs, __gm__ int64_t* layer_output_ptrs, __gm__ int64_t* post_mix_ptrs, __gm__ int64_t* pre_mix_ptrs, __gm__ int64_t* residual_ptrs, int32_t n) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+  for (int32_t w = 0; w < ((n + 63) >> 6); ++w) {
+    if ((((w * 64) + ((int32_t)block_idx)) / n) < 1) {
+      asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+      asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+      asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+      asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+      asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+      asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[0]))), (__gm__ uint8_t*)((&(initial_residual[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)16384) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((int64_t)n)) * (int64_t)4096))]))), 1, 65536, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 65536, 65536);
+      asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(2));
+      asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(2));
+      for (int32_t l = 0; l < 2; ++l) {
+          int64_t v_ = pre_mix_ptrs[l];
+          __gm__ float *pre_mix_tensor = (*(__gm__ float * *)(&(v_)));
+          int64_t v__1 = post_mix_ptrs[l];
+          __gm__ float *post_mix_tensor = (*(__gm__ float * *)(&(v__1)));
+          int64_t v__2 = comb_mix_ptrs[l];
+          __gm__ float *comb_mix_tensor = (*(__gm__ float * *)(&(v__2)));
+          int64_t v__3 = layer_output_ptrs[l];
+          __gm__ float *layer_output_tensor = (*(__gm__ float * *)(&(v__3)));
+          int64_t v__4 = layer_input_ptrs[l];
+          __gm__ float *layer_input_tensor = (*(__gm__ float * *)(&(v__4)));
+          int64_t v__5 = residual_ptrs[l];
+          __gm__ float *residual_tensor = (*(__gm__ float * *)(&(v__5)));
+        asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(l));
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49184)]))), (__gm__ uint8_t*)((&(pre_mix_tensor[((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4)]))), 1, 16, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16, 16);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((l * 8) + 49200)]))), (__gm__ uint8_t*)((&(post_mix_tensor[((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4)]))), 1, 16, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16, 16);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((l * 16) + 49152)]))), (__gm__ uint8_t*)((&(comb_mix_tensor[((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)16)]))), 1, 64, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 64, 64);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((l * 4096) + 32768)]))), (__gm__ uint8_t*)((&(layer_output_tensor[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4096) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((int64_t)n)) * (int64_t)4096))]))), 1, 16384, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16384, 16384);
+        asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(l));
+        asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(l));
+        asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>((1 - l)));
+        mhc_multilayer_recompute_asc_kernel_simd_vf_0(buf_dyn_shmem, l);
+        asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(l));
+        asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(l));
+        asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(l));
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(residual_tensor[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)16384) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((int64_t)n)) * (int64_t)4096))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(16384 - (l * 16384))]))), 1, 65536, static_cast<asc_store_l2_cache_mode>(4), 65536, 65536);
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(layer_input_tensor[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4096) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((int64_t)n)) * (int64_t)4096))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((l * 4096) + 40960)]))), 1, 16384, static_cast<asc_store_l2_cache_mode>(4), 16384, 16384);
+        asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>((1 - l)));
+      }
+      asc_sync_notify(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+        int64_t v__6 = pre_mix_ptrs[2];
+        __gm__ float *pre_mix_tensor_1 = (*(__gm__ float * *)(&(v__6)));
+        int64_t v__7 = layer_input_ptrs[2];
+        __gm__ float *layer_input_tensor_1 = (*(__gm__ float * *)(&(v__7)));
+      asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+      asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[49184]))), (__gm__ uint8_t*)((&(pre_mix_tensor_1[((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4)]))), 1, 16, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16, 16);
+      asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+      asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+      asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+      mhc_multilayer_recompute_asc_kernel_simd_vf_1(buf_dyn_shmem);
+      asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+      asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+      asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+      asc_copy_ub2gm_align((__gm__ uint8_t*)((&(layer_input_tensor_1[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((int64_t)n)) * (int64_t)4096) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((int64_t)n)) * (int64_t)4096))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[40960]))), 1, 16384, static_cast<asc_store_l2_cache_mode>(4), 16384, 16384);
+      asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+      asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+      asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+      asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+      asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+    }
+  }
+  asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
+}
+

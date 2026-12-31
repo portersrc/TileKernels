@@ -1,0 +1,35 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void engram_fused_weight_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
+  auto hidden_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0);
+  auto embed_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[768])), 0);
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32, embed_f32, v, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1536])), 0, v);
+  auto hidden_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0);
+  auto embed_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[832])), 0);
+  vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_1, embed_f32_1, v_1, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1600])), 0, v_1);
+  auto hidden_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[128])), 0);
+  auto embed_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[896])), 0);
+  vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_2, embed_f32_2, v_2, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1664])), 0, v_2);
+  auto hidden_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[192])), 0);
+  auto embed_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[960])), 0);
+  vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
+  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_3, embed_f32_3, v_3, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1728])), 0, v_3);
+}
+
+extern "C" __global__ __vector__ void engram_fused_weight_kernel_asc_kernel(__gm__ float* weight_embed, __gm__ float* weight_fused, __gm__ float* weight_hidden) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[0]))), (__gm__ uint8_t*)((&(weight_hidden[(((((int32_t)block_idx) % 4) * 4096) + ((((int32_t)block_idx) / 4) * 256))]))), 1, 1024, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 1024, 1024);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[768]))), (__gm__ uint8_t*)((&(weight_embed[(((((int32_t)block_idx) % 4) * 4096) + ((((int32_t)block_idx) / 4) * 256))]))), 1, 1024, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 1024, 1024);
+  asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+  engram_fused_weight_kernel_asc_kernel_simd_vf_0(buf_dyn_shmem);
+  asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(weight_fused[(((((int32_t)block_idx) % 4) * 4096) + ((((int32_t)block_idx) / 4) * 256))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[1536]))), 1, 1024, static_cast<asc_store_l2_cache_mode>(4), 1024, 1024);
+}
+

@@ -1,0 +1,88 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void engram_grad_w_reduce_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
+  vector_f32 accum[4];
+  vector_f32 value_accum[1];
+  vector_f32 grad_acc[2];
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  auto zero = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  accum[0] = zero;
+  accum[1] = zero;
+  accum[2] = zero;
+  accum[3] = zero;
+  value_accum[0] = zero;
+  for (int32_t partial = 0; partial < 8; ++partial) {
+    auto partial_value = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(partial * 128)])), 0);
+    accum[0] = simd_inst::vadd(accum[0], partial_value, v, MODE_ZEROING);
+    auto partial_value_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((partial * 128) + 64)])), 0);
+    accum[1] = simd_inst::vadd(accum[1], partial_value_1, v, MODE_ZEROING);
+    auto partial_value_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((partial * 128) + 1024)])), 0);
+    accum[2] = simd_inst::vadd(accum[2], partial_value_2, v, MODE_ZEROING);
+    auto partial_value_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((partial * 128) + 1088)])), 0);
+    accum[3] = simd_inst::vadd(accum[3], partial_value_3, v, MODE_ZEROING);
+    value_accum[0] = simd_inst::vadd(value_accum[0], simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((partial * 64) + 2048)])), 0), v, MODE_ZEROING);
+  }
+  auto weight_hidden_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2560])), 0);
+  auto weight_embed_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2816])), 0);
+  grad_acc[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3072])), 0);
+  grad_acc[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3328])), 0);
+  simd_inst::vmula((&(grad_acc[0])), accum[0], weight_embed_f32, v, MODE_ZEROING);
+  simd_inst::vmula((&(grad_acc[1])), accum[0], weight_hidden_f32, v, MODE_ZEROING);
+  simd_inst::vsts_norm(grad_acc[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3072])), 0, v);
+  simd_inst::vsts_norm(grad_acc[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3328])), 0, v);
+  auto weight_hidden_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2624])), 0);
+  auto weight_embed_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2880])), 0);
+  grad_acc[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3136])), 0);
+  grad_acc[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3392])), 0);
+  simd_inst::vmula((&(grad_acc[0])), accum[1], weight_embed_f32_1, v, MODE_ZEROING);
+  simd_inst::vmula((&(grad_acc[1])), accum[1], weight_hidden_f32_1, v, MODE_ZEROING);
+  simd_inst::vsts_norm(grad_acc[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3136])), 0, v);
+  simd_inst::vsts_norm(grad_acc[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3392])), 0, v);
+  auto weight_hidden_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2688])), 0);
+  auto weight_embed_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2944])), 0);
+  grad_acc[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3200])), 0);
+  grad_acc[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3456])), 0);
+  simd_inst::vmula((&(grad_acc[0])), accum[2], weight_embed_f32_2, v, MODE_ZEROING);
+  simd_inst::vmula((&(grad_acc[1])), accum[2], weight_hidden_f32_2, v, MODE_ZEROING);
+  simd_inst::vsts_norm(grad_acc[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3200])), 0, v);
+  simd_inst::vsts_norm(grad_acc[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3456])), 0, v);
+  auto weight_hidden_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[2752])), 0);
+  auto weight_embed_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3008])), 0);
+  grad_acc[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3264])), 0);
+  grad_acc[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3520])), 0);
+  simd_inst::vmula((&(grad_acc[0])), accum[3], weight_embed_f32_3, v, MODE_ZEROING);
+  simd_inst::vmula((&(grad_acc[1])), accum[3], weight_hidden_f32_3, v, MODE_ZEROING);
+  simd_inst::vsts_norm(grad_acc[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3264])), 0, v);
+  simd_inst::vsts_norm(grad_acc[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3520])), 0, v);
+  auto grad_value = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3584])), 0);
+  simd_inst::vsts_norm(simd_inst::vadd(grad_value, value_accum[0], v, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[3584])), 0, v);
+}
+
+extern "C" __global__ __vector__ void engram_grad_w_reduce_kernel_asc_kernel(__gm__ float* grad_w_partial, __gm__ float* grad_weight_embed, __gm__ float* grad_weight_hidden, __gm__ float* grad_weight_value, __gm__ float* weight_embed, __gm__ float* weight_hidden) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3328]))), (__gm__ uint8_t*)((&(grad_weight_embed[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3584]))), (__gm__ uint8_t*)((&(grad_weight_value[(((((int32_t)block_idx) % 32) * 128) + ((((int32_t)block_idx) / 32) * 64))]))), 1, 256, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 256, 256);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[2048]))), (__gm__ uint8_t*)((&(grad_w_partial[((((((int32_t)block_idx) % 32) * 128) + ((((int32_t)block_idx) / 32) * 64)) + 16384)]))), 8, 256, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 81920, 256);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3456]))), (__gm__ uint8_t*)((&(grad_weight_embed[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[2944]))), (__gm__ uint8_t*)((&(weight_embed[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3072]))), (__gm__ uint8_t*)((&(grad_weight_hidden[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[2816]))), (__gm__ uint8_t*)((&(weight_embed[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[2560]))), (__gm__ uint8_t*)((&(weight_hidden[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3200]))), (__gm__ uint8_t*)((&(grad_weight_hidden[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[1024]))), (__gm__ uint8_t*)((&(grad_w_partial[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), 8, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 81920, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[2688]))), (__gm__ uint8_t*)((&(weight_hidden[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[0]))), (__gm__ uint8_t*)((&(grad_w_partial[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), 8, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 81920, 512);
+  asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(0));
+  engram_grad_w_reduce_kernel_asc_kernel_simd_vf_0(buf_dyn_shmem);
+  asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(grad_weight_embed[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3328]))), 1, 512, static_cast<asc_store_l2_cache_mode>(4), 512, 512);
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(grad_weight_hidden[(((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3072]))), 1, 512, static_cast<asc_store_l2_cache_mode>(4), 512, 512);
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(grad_weight_value[(((((int32_t)block_idx) % 32) * 128) + ((((int32_t)block_idx) / 32) * 64))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3584]))), 1, 256, static_cast<asc_store_l2_cache_mode>(4), 256, 256);
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(grad_weight_embed[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3456]))), 1, 512, static_cast<asc_store_l2_cache_mode>(4), 512, 512);
+  asc_copy_ub2gm_align((__gm__ uint8_t*)((&(grad_weight_hidden[((((((int32_t)block_idx) / 32) * 8192) + ((((int32_t)block_idx) % 32) * 128)) + 4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[3200]))), 1, 512, static_cast<asc_store_l2_cache_mode>(4), 512, 512);
+}
+

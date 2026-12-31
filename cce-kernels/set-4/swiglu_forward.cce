@@ -1,0 +1,276 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void swiglu_forward_kernel_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
+  vector_bool mask = asc_create_mask_b32(PAT_ALL);
+  auto vreg_0 = simd_inst::vdup<int32_t>(0, mask, MODE_ZEROING);
+  for (int32_t vchunk = 0; vchunk < 3; ++vchunk) {
+    simd_inst::vsts_norm(vreg_0, (__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[((vchunk * 64) + 19456)])), 0, mask);
+  }
+}
+
+__simd_vf__ inline void swiglu_forward_kernel_kernel_simd_vf_1(__ubuf__ uint8_t* buf_dyn_shmem, int32_t xl_ub_version_counter_1, float weight_1) {
+  vector_s32 acc[3];
+  vector_f32 amax_acc[4];
+  vector_f32 left[4];
+  vector_f32 right[4];
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  auto zeros = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  acc[0] = simd_inst::vdup<int32_t>(0, v, MODE_ZEROING);
+  acc[1] = simd_inst::vdup<int32_t>(0, v, MODE_ZEROING);
+  acc[2] = simd_inst::vdup<int32_t>(0, v, MODE_ZEROING);
+  vector_bool amax_store_mask = asc_create_mask_b32(PAT_VL8);
+  amax_acc[0] = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  amax_acc[1] = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  amax_acc[2] = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  amax_acc[3] = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  for (int32_t tile_id = 0; tile_id < 16; ++tile_id) {
+    auto v_1 = simd_inst::vld_x2<bfloat16_t>((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096)) + (tile_id * 256))])), DINTLV_B16);
+    vector_bool v_2 = asc_create_mask_b16(PAT_ALL);
+    auto _tmp = simd_inst::vcvt<float>(v_1.v0, v_2, PART_EVEN, MODE_ZEROING);
+    auto _tmp_1 = simd_inst::vcvt<float>(v_1.v1, v_2, PART_EVEN, MODE_ZEROING);
+    auto _tmp_2 = simd_inst::vcvt<float>(v_1.v0, v_2, PART_ODD, MODE_ZEROING);
+    auto _tmp_3 = simd_inst::vcvt<float>(v_1.v1, v_2, PART_ODD, MODE_ZEROING);
+    left[0] = _tmp;
+    left[1] = _tmp_1;
+    left[2] = _tmp_2;
+    left[3] = _tmp_3;
+    auto v_3 = simd_inst::vld_x2<bfloat16_t>((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(((((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096)) + (tile_id * 256)) + 12288)])), DINTLV_B16);
+    auto _tmp_4 = simd_inst::vcvt<float>(v_3.v0, v_2, PART_EVEN, MODE_ZEROING);
+    auto _tmp_5 = simd_inst::vcvt<float>(v_3.v1, v_2, PART_EVEN, MODE_ZEROING);
+    auto _tmp_6 = simd_inst::vcvt<float>(v_3.v0, v_2, PART_ODD, MODE_ZEROING);
+    auto _tmp_7 = simd_inst::vcvt<float>(v_3.v1, v_2, PART_ODD, MODE_ZEROING);
+    right[0] = _tmp_4;
+    right[1] = _tmp_5;
+    right[2] = _tmp_6;
+    right[3] = _tmp_7;
+    auto val_l = left[0];
+    auto val_r = right[0];
+    auto silu_l = simd_inst::vmins(val_l, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING);
+    auto mul_r = simd_inst::vmaxs(simd_inst::vmins(val_r, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING), float(-0x1p-1f/*-5.000000e-01*/), v, MODE_ZEROING);
+    auto denominator = simd_inst::vadds(simd_inst::vexpdif(zeros, silu_l, v), float(0x1p+0f/*1.000000e+00*/), v, MODE_ZEROING);
+    auto quotient = simd_inst::vdiv_0ulp_ftz_true(silu_l, denominator, v, MODE_ZEROING);
+    auto val = simd_inst::vmul(quotient, mul_r, v, MODE_ZEROING);
+    auto out_val = simd_inst::vmuls(val, weight_1, v, MODE_ZEROING);
+    simd_inst::vsts_norm(out_val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile_id * 256) + 12288)])), 0, v);
+    auto clamped_mask_0 = simd_inst::vcmps_gt(val_l, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_1 = simd_inst::vcmps_gt(val_r, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_2 = simd_inst::vcmps_lt(val_r, float(-0x1p-1f/*-5.000000e-01*/), v);
+    ::vadds(*((&(acc[0]))), acc[0], 1, clamped_mask_0, MODE_MERGING);
+    ::vadds(*((&(acc[1]))), acc[1], 1, clamped_mask_1, MODE_MERGING);
+    ::vadds(*((&(acc[2]))), acc[2], 1, clamped_mask_2, MODE_MERGING);
+    amax_acc[0] = simd_inst::vabs(out_val, v, MODE_ZEROING);
+    auto val_l_1 = left[1];
+    auto val_r_1 = right[1];
+    auto silu_l_1 = simd_inst::vmins(val_l_1, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING);
+    auto mul_r_1 = simd_inst::vmaxs(simd_inst::vmins(val_r_1, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING), float(-0x1p-1f/*-5.000000e-01*/), v, MODE_ZEROING);
+    auto denominator_1 = simd_inst::vadds(simd_inst::vexpdif(zeros, silu_l_1, v), float(0x1p+0f/*1.000000e+00*/), v, MODE_ZEROING);
+    auto quotient_1 = simd_inst::vdiv_0ulp_ftz_true(silu_l_1, denominator_1, v, MODE_ZEROING);
+    auto val_1 = simd_inst::vmul(quotient_1, mul_r_1, v, MODE_ZEROING);
+    auto out_val_1 = simd_inst::vmuls(val_1, weight_1, v, MODE_ZEROING);
+    simd_inst::vsts_norm(out_val_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile_id * 256) + 12352)])), 0, v);
+    auto clamped_mask_0_1 = simd_inst::vcmps_gt(val_l_1, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_1_1 = simd_inst::vcmps_gt(val_r_1, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_2_1 = simd_inst::vcmps_lt(val_r_1, float(-0x1p-1f/*-5.000000e-01*/), v);
+    ::vadds(*((&(acc[0]))), acc[0], 1, clamped_mask_0_1, MODE_MERGING);
+    ::vadds(*((&(acc[1]))), acc[1], 1, clamped_mask_1_1, MODE_MERGING);
+    ::vadds(*((&(acc[2]))), acc[2], 1, clamped_mask_2_1, MODE_MERGING);
+    amax_acc[1] = simd_inst::vabs(out_val_1, v, MODE_ZEROING);
+    auto val_l_2 = left[2];
+    auto val_r_2 = right[2];
+    auto silu_l_2 = simd_inst::vmins(val_l_2, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING);
+    auto mul_r_2 = simd_inst::vmaxs(simd_inst::vmins(val_r_2, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING), float(-0x1p-1f/*-5.000000e-01*/), v, MODE_ZEROING);
+    auto denominator_2 = simd_inst::vadds(simd_inst::vexpdif(zeros, silu_l_2, v), float(0x1p+0f/*1.000000e+00*/), v, MODE_ZEROING);
+    auto quotient_2 = simd_inst::vdiv_0ulp_ftz_true(silu_l_2, denominator_2, v, MODE_ZEROING);
+    auto val_2 = simd_inst::vmul(quotient_2, mul_r_2, v, MODE_ZEROING);
+    auto out_val_2 = simd_inst::vmuls(val_2, weight_1, v, MODE_ZEROING);
+    simd_inst::vsts_norm(out_val_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile_id * 256) + 12416)])), 0, v);
+    auto clamped_mask_0_2 = simd_inst::vcmps_gt(val_l_2, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_1_2 = simd_inst::vcmps_gt(val_r_2, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_2_2 = simd_inst::vcmps_lt(val_r_2, float(-0x1p-1f/*-5.000000e-01*/), v);
+    ::vadds(*((&(acc[0]))), acc[0], 1, clamped_mask_0_2, MODE_MERGING);
+    ::vadds(*((&(acc[1]))), acc[1], 1, clamped_mask_1_2, MODE_MERGING);
+    ::vadds(*((&(acc[2]))), acc[2], 1, clamped_mask_2_2, MODE_MERGING);
+    amax_acc[2] = simd_inst::vabs(out_val_2, v, MODE_ZEROING);
+    auto val_l_3 = left[3];
+    auto val_r_3 = right[3];
+    auto silu_l_3 = simd_inst::vmins(val_l_3, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING);
+    auto mul_r_3 = simd_inst::vmaxs(simd_inst::vmins(val_r_3, float(0x1p-1f/*5.000000e-01*/), v, MODE_ZEROING), float(-0x1p-1f/*-5.000000e-01*/), v, MODE_ZEROING);
+    auto denominator_3 = simd_inst::vadds(simd_inst::vexpdif(zeros, silu_l_3, v), float(0x1p+0f/*1.000000e+00*/), v, MODE_ZEROING);
+    auto quotient_3 = simd_inst::vdiv_0ulp_ftz_true(silu_l_3, denominator_3, v, MODE_ZEROING);
+    auto val_3 = simd_inst::vmul(quotient_3, mul_r_3, v, MODE_ZEROING);
+    auto out_val_3 = simd_inst::vmuls(val_3, weight_1, v, MODE_ZEROING);
+    simd_inst::vsts_norm(out_val_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile_id * 256) + 12480)])), 0, v);
+    auto clamped_mask_0_3 = simd_inst::vcmps_gt(val_l_3, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_1_3 = simd_inst::vcmps_gt(val_r_3, float(0x1p-1f/*5.000000e-01*/), v);
+    auto clamped_mask_2_3 = simd_inst::vcmps_lt(val_r_3, float(-0x1p-1f/*-5.000000e-01*/), v);
+    ::vadds(*((&(acc[0]))), acc[0], 1, clamped_mask_0_3, MODE_MERGING);
+    ::vadds(*((&(acc[1]))), acc[1], 1, clamped_mask_1_3, MODE_MERGING);
+    ::vadds(*((&(acc[2]))), acc[2], 1, clamped_mask_2_3, MODE_MERGING);
+    amax_acc[3] = simd_inst::vabs(out_val_3, v, MODE_ZEROING);
+    auto amax = simd_inst::vcgmax(simd_inst::vmax(simd_inst::vmax(amax_acc[0], amax_acc[1], v, MODE_ZEROING), simd_inst::vmax(amax_acc[2], amax_acc[3], v, MODE_ZEROING), v, MODE_ZEROING), v, MODE_ZEROING);
+    simd_inst::vsts_norm(amax, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile_id * 8) + 19648)])), 0, amax_store_mask);
+  }
+  simd_inst::vsts_norm(simd_inst::vadd(simd_inst::vlds_norm<int32_t>((__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19456])), 0), acc[0], v, MODE_ZEROING), (__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19456])), 0, v);
+  simd_inst::vsts_norm(simd_inst::vadd(simd_inst::vlds_norm<int32_t>((__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19520])), 0), acc[1], v, MODE_ZEROING), (__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19520])), 0, v);
+  simd_inst::vsts_norm(simd_inst::vadd(simd_inst::vlds_norm<int32_t>((__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19584])), 0), acc[2], v, MODE_ZEROING), (__ubuf__ int32_t*)(&(((__ubuf__ int32_t*)buf_dyn_shmem)[19584])), 0, v);
+}
+
+__simd_vf__ inline void swiglu_forward_kernel_kernel_simd_vf_2(__ubuf__ uint8_t* buf_dyn_shmem, int32_t xl_ub_version_counter_1) {
+  vector_f32 scale;
+  vector_f32 residual;
+  vector_f32 inverse;
+  vector_f32 residual_inv;
+  vector_f8e4m3 quantized[4];
+  for (int32_t group_batch = 0; group_batch < 2; ++group_batch) {
+    auto amax = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((group_batch * 64) + 19648)])), 0);
+    vector_bool v = asc_create_mask_b32(PAT_ALL);
+    auto clamped = simd_inst::vmaxs(amax, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v, MODE_ZEROING);
+    auto quant_max_vec = simd_inst::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v, MODE_ZEROING);
+    scale = simd_inst::vmuls(clamped, float(0x1.2492492492492p-9f/*2.232143e-03*/), v, MODE_ZEROING);
+    residual = clamped;
+    simd_inst::vmula((&(residual)), scale, simd_inst::vdup<float>(float(-0x1.cp+8f/*-4.480000e+02*/), v, MODE_ZEROING), v, MODE_ZEROING);
+    simd_inst::vaxpy((&(scale)), residual, float(0x1.2492492492492p-9f/*2.232143e-03*/), v, MODE_ZEROING);
+    inverse = simd_inst::vdiv(quant_max_vec, clamped, v, MODE_ZEROING);
+    residual_inv = quant_max_vec;
+    simd_inst::vmula((&(residual_inv)), inverse, simd_inst::vneg(clamped, v, MODE_ZEROING), v, MODE_ZEROING);
+    simd_inst::vmula((&(inverse)), inverse, simd_inst::vmuls(residual_inv, float(0x1.2492492492492p-9f/*2.232143e-03*/), v, MODE_ZEROING), v, MODE_ZEROING);
+    auto scales_or_exponents = scale;
+    auto inverses = inverse;
+    simd_inst::vsts_norm(scales_or_exponents, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((group_batch * 64) + 19904)])), 0, v);
+    simd_inst::vsts_norm(inverses, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((group_batch * 64) + 19776)])), 0, v);
+  }
+  simd_inst::mem_bar(VST_VLD);
+  for (int32_t chunk = 0; chunk < 16; ++chunk) {
+    auto packed = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk * 8) + 19776)])), 0);
+    vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
+    vector_bool v_2 = asc_create_mask_b8(PAT_ALL);
+    quantized[0] = simd_inst::vcvt<fp8_e4_t>(simd_inst::vmul(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk * 256) + 12288)])), 0), packed, v_1, MODE_ZEROING), v_2, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING);
+    quantized[1] = simd_inst::vcvt<fp8_e4_t>(simd_inst::vmul(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk * 256) + 12352)])), 0), packed, v_1, MODE_ZEROING), v_2, ROUND_R, RS_ENABLE, PART_P1, MODE_ZEROING);
+    quantized[2] = simd_inst::vcvt<fp8_e4_t>(simd_inst::vmul(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk * 256) + 12416)])), 0), packed, v_1, MODE_ZEROING), v_2, ROUND_R, RS_ENABLE, PART_P2, MODE_ZEROING);
+    quantized[3] = simd_inst::vcvt<fp8_e4_t>(simd_inst::vmul(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((chunk * 256) + 12480)])), 0), packed, v_1, MODE_ZEROING), v_2, ROUND_R, RS_ENABLE, PART_P3, MODE_ZEROING);
+      vector_f8e4m3 v_ = quantized[0];
+      vector_f8e4m3 v__1 = quantized[1];
+      vector_f8e4m3 v__2 = quantized[2];
+      vector_f8e4m3 v__3 = quantized[3];
+    auto merged = simd_inst::vor(simd_inst::vor((*(vector_u8 *)(&(v_))), (*(vector_u8 *)(&(v__1))), v_2, MODE_ZEROING), simd_inst::vor((*(vector_u8 *)(&(v__2))), (*(vector_u8 *)(&(v__3))), v_2, MODE_ZEROING), v_2, MODE_ZEROING);
+    simd_inst::vsts_norm((*(vector_f8e4m3 *)(&(merged))), (__ubuf__ float8_e4m3_t*)(&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[(((((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096)) + (chunk * 256)) + 65536)])), 0, v_2);
+  }
+}
+
+__simt_vf__ __launch_bounds__(32) inline void swiglu_forward_kernel_kernel_simt_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, __gm__ int64_t* clamped_count) {
+  int64_t count = (int64_t)0;
+  for (int32_t i = 0; i < 3; ++i) {
+    count = (((int64_t)((__ubuf__ int32_t*)buf_dyn_shmem)[(((i * 64) + ((int32_t)threadIdx.x)) + 19456)]) + ((int64_t)((__ubuf__ int32_t*)buf_dyn_shmem)[(((i * 64) + ((int32_t)threadIdx.x)) + 19488)]));
+    int32_t count_low = asc_reduce_add(((int32_t)(count & (int64_t)65535)));
+    int32_t count_high = asc_reduce_add(((int32_t)(count >> (int64_t)16)));
+    if (((int32_t)threadIdx.x) == 0) {
+      asc_atomic_add((&(clamped_count[i])), ((((int64_t)count_high) << (int64_t)16) + ((int64_t)count_low)));
+    }
+  }
+  if (((int32_t)threadIdx.x) == 0) {
+    asc_atomic_add((&(clamped_count[3])), ((__ubuf__ int64_t*)buf_dyn_shmem)[10020]);
+  }
+}
+
+extern "C" __global__ __vector__ void swiglu_forward_kernel_kernel(__gm__ int64_t* clamped_count, __gm__ fp8_e4_t* out, __gm__ float* out_sf, __gm__ int32_t* psum_num_tokens_per_expert, __gm__ float* topk_weights, __gm__ bfloat16_t* x, int32_t num_expanded_tokens, float routed_scaling_factor, int32_t sf_stride) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  int32_t expert_id = 0;
+  int32_t token_base = 0;
+  int32_t token_id = 0;
+  int8_t valid = (int8_t)0;
+  float weight = float(0x0p+0f/*0.000000e+00*/);
+  int32_t xl_ub_version_counter_1 = 0;
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+  xl_ub_version_counter_1 = 0;
+  ((__ubuf__ int64_t*)buf_dyn_shmem)[10020] = (int64_t)0;
+  swiglu_forward_kernel_kernel_simd_vf_0(buf_dyn_shmem);
+  asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ int32_t*)buf_dyn_shmem)[20032]))), (__gm__ uint8_t*)((&(psum_num_tokens_per_expert[0]))), 1, 32, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 32, 32);
+  asc_sync_notify(PIPE_MTE2, PIPE_S, static_cast<event_t>(0));
+  expert_id = 0;
+  asc_sync_wait(PIPE_MTE2, PIPE_S, static_cast<event_t>(0));
+  for (int32_t w = 0; w < ((num_expanded_tokens + 63) >> 6); ++w) {
+    if (((w * 64) + ((int32_t)block_idx)) < num_expanded_tokens) {
+      token_base = ((w * 64) + ((int32_t)block_idx));
+      while (1) {
+        bool __cond_0 = ((8 <= expert_id) || (token_base < (((((__ubuf__ int32_t*)buf_dyn_shmem)[(expert_id + 20032)] + 127) >> 7) * 128)));
+        if (__cond_0) {
+          break;
+        }
+        expert_id = (expert_id + 1);
+      }
+    }
+    int8_t valid_group = ((int8_t)(bool)0);
+    if (((w * 64) + ((int32_t)block_idx)) < num_expanded_tokens) {
+      valid_group = ((int8_t)(((token_base < num_expanded_tokens) && (expert_id < 8)) && (token_base < ((__ubuf__ int32_t*)buf_dyn_shmem)[(expert_id + 20032)])));
+      if ((bool)valid_group) {
+        int32_t expert_id_1 = expert_id;
+        token_id = token_base;
+        int32_t token_id_1 = token_id;
+        valid = ((int8_t)(token_id_1 < num_expanded_tokens));
+        valid = ((int8_t)((((bool)valid) && (expert_id_1 < 8)) && (token_id_1 < ((__ubuf__ int32_t*)buf_dyn_shmem)[(((int64_t)expert_id_1) + (int64_t)20032)])));
+        bool valid_1 = ((bool)valid);
+        if (valid_1) {
+          weight = float(0x1p+0f/*1.000000e+00*/);
+        }
+        int32_t token_id_2 = 0;
+        if (valid_1) {
+          token_id_2 = token_id;
+          ((__ubuf__ int64_t*)buf_dyn_shmem)[10020] = (((__ubuf__ int64_t*)buf_dyn_shmem)[10020] + (int64_t)4096);
+        }
+        int32_t token_id_3 = 0;
+        if (valid_1) {
+          token_id_3 = token_id;
+          float condval;
+          if (((0 <= token_id_3) && (token_id_3 < num_expanded_tokens))) {
+            condval = topk_weights[token_id_3];
+          } else {
+            condval = float(0x0p+0f/*0.000000e+00*/);
+          }
+          weight = condval;
+          weight = (weight * routed_scaling_factor);
+        }
+        float weight_1 = float(0x0p+0f/*0.000000e+00*/);
+        if (valid_1) {
+          weight_1 = weight;
+          asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(((3 & ((xl_ub_version_counter_1 % 3) >> 31)) + (xl_ub_version_counter_1 % 3))));
+          if (0 < (num_expanded_tokens - token_id_3)) {
+            asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096)) + 12288)]))), (__gm__ uint8_t*)((&(x[((((int64_t)token_id_3) * (int64_t)8192) + (int64_t)4096)]))), 1, 8192, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 8192, 8192);
+          }
+          if (0 < (num_expanded_tokens - token_id_3)) {
+            asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096))]))), (__gm__ uint8_t*)((&(x[(((int64_t)token_id_3) * (int64_t)8192)]))), 1, 8192, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 8192, 8192);
+          }
+          asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>(((3 & ((xl_ub_version_counter_1 % 3) >> 31)) + (xl_ub_version_counter_1 % 3))));
+          asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(((3 & ((xl_ub_version_counter_1 % 3) >> 31)) + (xl_ub_version_counter_1 % 3))));
+          swiglu_forward_kernel_kernel_simd_vf_1(buf_dyn_shmem, xl_ub_version_counter_1, weight_1);
+          asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(((3 & ((xl_ub_version_counter_1 % 3) >> 31)) + (xl_ub_version_counter_1 % 3))));
+          asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+          swiglu_forward_kernel_kernel_simd_vf_2(buf_dyn_shmem, xl_ub_version_counter_1);
+          asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+          asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>(0));
+          if (0 < (num_expanded_tokens - token_id_2)) {
+            asc_copy_ub2gm_align((__gm__ uint8_t*)((&(out_sf[(((int64_t)token_id_2) * ((int64_t)sf_stride))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[19904]))), 1, 512, static_cast<asc_store_l2_cache_mode>(4), 512, 512);
+          }
+          asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+          asc_sync_pipe(PIPE_MTE3);
+          if (0 < (num_expanded_tokens - token_id_2)) {
+            asc_copy_ub2gm_align((__gm__ uint8_t*)((&(out[(((int64_t)token_id_2) * (int64_t)4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[((((3 & ((xl_ub_version_counter_1 % 3) >> 31)) * 4096) + ((xl_ub_version_counter_1 % 3) * 4096)) + 65536)]))), 1, 4096, static_cast<asc_store_l2_cache_mode>(4), 4096, 4096);
+          }
+          xl_ub_version_counter_1 = (xl_ub_version_counter_1 + 1);
+        }
+      }
+    }
+  }
+  asc_sync_notify(PIPE_S, PIPE_V, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_S, PIPE_V, static_cast<event_t>(0));
+  asc_vf_call<swiglu_forward_kernel_kernel_simt_vf_0>(cce::dim3(32), buf_dyn_shmem, clamped_count);
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+}
+

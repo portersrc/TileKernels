@@ -1,0 +1,142 @@
+#include <tl_templates/ascend/common.h>
+#include <tl_templates/ascend/debug.h>
+#include <tl_templates/ascend/simd_inst.h>
+__simd_vf__ inline void per_token_cast_and_cast_back_kernel_kernel_simd_vf_2(__ubuf__ uint8_t* buf_dyn_shmem, int32_t w) {
+  vector_bool v = asc_create_mask_b16(PAT_ALL);
+  auto bias_u16 = simd_inst::vdup<uint16_t>(32512, v, MODE_ZEROING);
+  vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
+  auto sf_inv_bias = simd_inst::vdup<uint32_t>(2130706432, v_1, MODE_ZEROING);
+  auto zero_bf16 = simd_inst::vdup<bfloat16_t>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
+  for (int32_t row = 0; row < 2; ++row) {
+    for (int32_t tile = 0; tile < 16; ++tile) {
+      auto expanded = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 256) + (row * 128)) + (tile * 8)) + 49920)])), 0);
+      auto v_2 = simd_inst::vintlv(expanded, expanded);
+      auto v_3 = simd_inst::vintlv(v_2.v0, v_2.v0);
+      auto v_4 = simd_inst::vintlv(v_2.v1, v_2.v1);
+      auto expanded_1 = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 256) + (row * 128)) + (tile * 8)) + 50688)])), 0);
+      auto v_5 = simd_inst::vintlv(expanded_1, expanded_1);
+      auto v_6 = simd_inst::vintlv(v_5.v0, v_5.v0);
+      auto v_7 = simd_inst::vintlv(v_5.v1, v_5.v1);
+      auto values0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256))])), 0);
+      auto values1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 64)])), 0);
+      auto scaled0 = simd_inst::vmul(values0, v_6.v0, v_1, MODE_ZEROING);
+      auto scaled1 = simd_inst::vmul(values1, v_6.v1, v_1, MODE_ZEROING);
+      vector_bool v_8 = asc_create_mask_b8(PAT_ALL);
+      auto cast_back0 = simd_inst::vcvt<float>(simd_inst::vcvt<fp8_e4_t>(scaled0, v_8, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), v_8, PART_P0, MODE_ZEROING);
+      auto cast_back1 = simd_inst::vcvt<float>(simd_inst::vcvt<fp8_e4_t>(scaled1, v_8, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), v_8, PART_P0, MODE_ZEROING);
+      auto output0 = simd_inst::vmul(cast_back0, v_3.v0, v_1, MODE_ZEROING);
+      auto output1 = simd_inst::vmul(cast_back1, v_3.v1, v_1, MODE_ZEROING);
+      simd_inst::vsts_norm(output0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 24576)])), 0, v_1);
+      simd_inst::vsts_norm(output1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 24640)])), 0, v_1);
+      auto values0_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 128)])), 0);
+      auto values1_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 192)])), 0);
+      auto scaled0_1 = simd_inst::vmul(values0_1, v_7.v0, v_1, MODE_ZEROING);
+      auto scaled1_1 = simd_inst::vmul(values1_1, v_7.v1, v_1, MODE_ZEROING);
+      auto cast_back0_1 = simd_inst::vcvt<float>(simd_inst::vcvt<fp8_e4_t>(scaled0_1, v_8, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), v_8, PART_P0, MODE_ZEROING);
+      auto cast_back1_1 = simd_inst::vcvt<float>(simd_inst::vcvt<fp8_e4_t>(scaled1_1, v_8, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), v_8, PART_P0, MODE_ZEROING);
+      auto output0_1 = simd_inst::vmul(cast_back0_1, v_4.v0, v_1, MODE_ZEROING);
+      auto output1_1 = simd_inst::vmul(cast_back1_1, v_4.v1, v_1, MODE_ZEROING);
+      simd_inst::vsts_norm(output0_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 24704)])), 0, v_1);
+      simd_inst::vsts_norm(output1_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 1) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 24768)])), 0, v_1);
+    }
+  }
+}
+
+__simd_vf__ inline void per_token_cast_and_cast_back_kernel_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t w, int32_t amax_ub_version_counter_1) {
+  vector_bool mask_group_low = asc_create_mask_b32(PAT_VL32);
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  auto mask_group_high = simd_inst::vcmps_gt(simd_inst::vci<int32_t>(0, INC_ORDER), 31, v);
+  for (int32_t row = 0; row < 2; ++row) {
+    for (int32_t tile = 0; tile < 16; ++tile) {
+      auto values = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((w + 2) % 3) * 8192) + (row * 4096)) + (tile * 256))])), 0);
+      auto abs_values = simd_inst::vabs(values, v, MODE_ZEROING);
+      auto amax_lower = simd_inst::vcmax(abs_values, mask_group_low, MODE_ZEROING);
+      auto amax_upper = simd_inst::vcmax(abs_values, mask_group_high, MODE_ZEROING);
+      simd_inst::vsts_1st(amax_lower, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49152)])), 0, v);
+      simd_inst::vsts_1st(amax_upper, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49153)])), 0, v);
+      auto values_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 2) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 64)])), 0);
+      auto abs_values_1 = simd_inst::vabs(values_1, v, MODE_ZEROING);
+      auto amax_lower_1 = simd_inst::vcmax(abs_values_1, mask_group_low, MODE_ZEROING);
+      auto amax_upper_1 = simd_inst::vcmax(abs_values_1, mask_group_high, MODE_ZEROING);
+      simd_inst::vsts_1st(amax_lower_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49154)])), 0, v);
+      simd_inst::vsts_1st(amax_upper_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49155)])), 0, v);
+      auto values_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 2) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 128)])), 0);
+      auto abs_values_2 = simd_inst::vabs(values_2, v, MODE_ZEROING);
+      auto amax_lower_2 = simd_inst::vcmax(abs_values_2, mask_group_low, MODE_ZEROING);
+      auto amax_upper_2 = simd_inst::vcmax(abs_values_2, mask_group_high, MODE_ZEROING);
+      simd_inst::vsts_1st(amax_lower_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49156)])), 0, v);
+      simd_inst::vsts_1st(amax_upper_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49157)])), 0, v);
+      auto values_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((w + 2) % 3) * 8192) + (row * 4096)) + (tile * 256)) + 192)])), 0);
+      auto abs_values_3 = simd_inst::vabs(values_3, v, MODE_ZEROING);
+      auto amax_lower_3 = simd_inst::vcmax(abs_values_3, mask_group_low, MODE_ZEROING);
+      auto amax_upper_3 = simd_inst::vcmax(abs_values_3, mask_group_high, MODE_ZEROING);
+      simd_inst::vsts_1st(amax_lower_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49158)])), 0, v);
+      simd_inst::vsts_1st(amax_upper_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (row * 128)) + (tile * 8)) + 49159)])), 0, v);
+    }
+  }
+}
+
+__simd_vf__ inline void per_token_cast_and_cast_back_kernel_kernel_simd_vf_1(__ubuf__ uint8_t* buf_dyn_shmem, int32_t amax_ub_version_counter_1, int32_t w) {
+  vector_bool v = asc_create_mask_b32(PAT_ALL);
+  auto quant_max_f32 = simd_inst::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v, MODE_ZEROING);
+  for (int32_t sf_batch = 0; sf_batch < 4; ++sf_batch) {
+    auto amax = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((amax_ub_version_counter_1 % 3) >> 31)) * 256) + ((amax_ub_version_counter_1 % 3) * 256)) + (sf_batch * 64)) + 49152)])), 0);
+    auto clamped_amax = simd_inst::vmaxs(amax, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v, MODE_ZEROING);
+    auto sf = simd_inst::vdiv_0ulp_ftz_true(clamped_amax, quant_max_f32, v, MODE_ZEROING);
+    simd_inst::vsts_norm(sf, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((w + 2) % 3) * 256) + (sf_batch * 64)) + 49920)])), 0, v);
+    auto sf_inv = simd_inst::vdiv_0ulp_ftz_true(quant_max_f32, clamped_amax, v, MODE_ZEROING);
+    simd_inst::vsts_norm(sf_inv, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((w + 2) % 3) * 256) + (sf_batch * 64)) + 50688)])), 0, v);
+  }
+}
+
+extern "C" __global__ __vector__ void per_token_cast_and_cast_back_kernel_kernel(__gm__ float* x, int32_t num_tokens) {
+  asc_init();
+  __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
+  int32_t amax_ub_version_counter_1 = 0;
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+  amax_ub_version_counter_1 = 0;
+  for (int32_t w = 0; w < (((num_tokens + 127) >> 7) + 3); ++w) {
+    if (3 <= w) {
+      asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>((w % 3)));
+      if ((((max(0, min((((num_tokens + 127) >> 7) - 1), (w - 3))) * 64) + ((int32_t)block_idx)) / ((num_tokens + 1) >> 1)) < 1) {
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x[((((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) - (int64_t)192) % ((((int64_t)num_tokens) + (int64_t)1) >> (int64_t)1)) * (int64_t)8192) + (((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) - (int64_t)192) / ((((int64_t)num_tokens) + (int64_t)1) >> (int64_t)1)) * (int64_t)4096))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(((w % 3) * 8192) + 24576)]))), 1, (min(2, max((num_tokens - (((((w * 64) + ((int32_t)block_idx)) - 192) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384), static_cast<asc_store_l2_cache_mode>(4), (min(2, max((num_tokens - (((((w * 64) + ((int32_t)block_idx)) - 192) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384), (min(2, max((num_tokens - (((((w * 64) + ((int32_t)block_idx)) - 192) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384));
+      }
+      asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>((w % 3)));
+    }
+    if ((w < (((num_tokens + 127) >> 7) + 2)) && (2 <= w)) {
+      asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(((w + 1) % 3)));
+      if ((((max(0, min((((num_tokens + 127) >> 7) - 1), (w - 2))) * 64) + ((int32_t)block_idx)) / ((num_tokens + 1) >> 1)) < 1) {
+        per_token_cast_and_cast_back_kernel_kernel_simd_vf_2(buf_dyn_shmem, w);
+      }
+      asc_sync_notify(PIPE_V, PIPE_MTE3, static_cast<event_t>(((w + 1) % 3)));
+      asc_sync_notify(PIPE_V, PIPE_MTE2, static_cast<event_t>(((w + 1) % 3)));
+    }
+    if ((w <= ((num_tokens + 127) >> 7)) && (1 <= w)) {
+      asc_sync_wait(PIPE_MTE2, PIPE_V, static_cast<event_t>(((w + 2) % 3)));
+      if ((((max(0, (min(((num_tokens + 127) >> 7), w) - 1)) * 64) + ((int32_t)block_idx)) / ((num_tokens + 1) >> 1)) < 1) {
+        per_token_cast_and_cast_back_kernel_kernel_simd_vf_0(buf_dyn_shmem, w, amax_ub_version_counter_1);
+        per_token_cast_and_cast_back_kernel_kernel_simd_vf_1(buf_dyn_shmem, amax_ub_version_counter_1, w);
+        amax_ub_version_counter_1 = (amax_ub_version_counter_1 + 1);
+      }
+    }
+    if (w < ((num_tokens + 127) >> 7)) {
+      asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>((w % 3)));
+      if ((((max(0, min((((num_tokens + 127) >> 7) - 1), w)) * 64) + ((int32_t)block_idx)) / ((num_tokens + 1) >> 1)) < 1) {
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((w % 3) * 8192)]))), (__gm__ uint8_t*)((&(x[(((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) % ((((int64_t)num_tokens) + (int64_t)1) >> (int64_t)1)) * (int64_t)8192) + ((((((int64_t)w) * (int64_t)64) + ((int64_t)((int32_t)block_idx))) / ((((int64_t)num_tokens) + (int64_t)1) >> (int64_t)1)) * (int64_t)4096))]))), 1, (min(2, max((num_tokens - ((((w * 64) + ((int32_t)block_idx)) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384), 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), (min(2, max((num_tokens - ((((w * 64) + ((int32_t)block_idx)) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384), (min(2, max((num_tokens - ((((w * 64) + ((int32_t)block_idx)) % ((num_tokens + 1) >> 1)) * 2)), 0)) * 16384));
+      }
+      asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>((w % 3)));
+    }
+  }
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
+  asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+}
+
