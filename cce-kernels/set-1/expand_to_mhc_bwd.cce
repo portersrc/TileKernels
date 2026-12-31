@@ -1,17 +1,23 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void expand_to_mhc_bwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t o_grad_ub_version_counter_1) {
   vector_f32 acc;
+  vector_f32 tmp;
   vector_bool mask_32b = asc_create_mask_b32(PAT_ALL);
   for (int32_t c = 0; c < 32; ++c) {
-    acc = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64))])), 0);
-    acc = simd_inst::vadd(acc, simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 2048)])), 0), mask_32b, MODE_ZEROING);
-    acc = simd_inst::vadd(acc, simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 4096)])), 0), mask_32b, MODE_ZEROING);
-    acc = simd_inst::vadd(acc, simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 6144)])), 0), mask_32b, MODE_ZEROING);
-    auto val = acc;
+    __ubuf__ float* row_base = (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 8192) + ((o_grad_ub_version_counter_1 % 3) * 8192)) + (c * 64))]));
+    asc_loadalign(acc, row_base, 0);
+    asc_loadalign(tmp, row_base + 2048, 0);
+    asc_add(acc, acc, tmp, mask_32b);
+    asc_loadalign(tmp, row_base + 4096, 0);
+    asc_add(acc, acc, tmp, mask_32b);
+    asc_loadalign(tmp, row_base + 6144, 0);
+    asc_add(acc, acc, tmp, mask_32b);
     vector_bool v = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c * 64)) + 24576)])), 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((o_grad_ub_version_counter_1 % 3) >> 31)) * 2048) + ((o_grad_ub_version_counter_1 % 3) * 2048)) + (c * 64)) + 24576)])), acc, 0, v);
   }
 }
 
@@ -48,5 +54,96 @@ extern "C" __global__ __vector__ void expand_to_mhc_bwd_asc_kernel(__gm__ float*
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(0));
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(1));
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
+}
+
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 8;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kMhc = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kInputElems = (int64_t)kNumTokens * kMhc * kHidden;
+  constexpr int64_t kOutputElems = (int64_t)kNumTokens * kHidden;
+  constexpr size_t kBytesIn = (size_t)kInputElems * sizeof(float);
+  constexpr size_t kBytesOut = (size_t)kOutputElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_in = nullptr;
+  float* h_out = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_in, kBytesIn);
+  aclrtMallocHost((void**)&h_out, kBytesOut);
+  aclrtMallocHost((void**)&h_want, kBytesOut);
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t h = 0; h < kHidden; ++h) {
+      const int64_t out_idx = (int64_t)t * kHidden + h;
+      float sum = 0.0f;
+      for (int32_t m = 0; m < kMhc; ++m) {
+        const int64_t idx = ((int64_t)t * kMhc + m) * kHidden + h;
+        const float value = (float)((((idx * 7 + m * 3) % 31) - 15) * 0.5f);
+        h_in[idx] = value;
+        sum += value;
+      }
+      h_want[out_idx] = sum;
+      h_out[out_idx] = kSentinel;
+    }
+  }
+
+  void* d_in = nullptr;
+  void* d_out = nullptr;
+  aclrtMalloc(&d_in, kBytesIn, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_out, kBytesOut, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_in, kBytesIn, h_in, kBytesIn, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_out, kBytesOut, h_out, kBytesOut, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  expand_to_mhc_bwd_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_in, (float*)d_out, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_out, kBytesOut, d_out, kBytesOut, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  int first_bad = -1;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kOutputElems; ++i) {
+    const float got = h_out[i];
+    const float want = h_want[i];
+    if (got == kSentinel) ++unwritten;
+    const double diff = (double)got - (double)want;
+    const double abs_err = diff < 0.0 ? -diff : diff;
+    if (abs_err > max_abs) max_abs = abs_err;
+    if (got != want) {
+      if (mismatches < 8) {
+        printf("x_grad[%lld] (t=%lld h=%lld): got %.9g, expected %.9g\n",
+               (long long)i, (long long)(i / kHidden), (long long)(i % kHidden), got, want);
+      }
+      if (first_bad < 0) first_bad = (int)i;
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("expand_to_mhc_bwd: tokens=%d hidden=%d mhc=%d  elems=%lld  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kHidden, kMhc, (long long)kOutputElems, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+  if (!ok) printf("FAIL: first bad element index=%d\n", first_bad);
+
+  aclrtFree(d_in);
+  aclrtFree(d_out);
+  aclrtFreeHost(h_in);
+  aclrtFreeHost(h_out);
+  aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
 }
 

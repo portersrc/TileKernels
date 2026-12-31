@@ -1,23 +1,32 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void engram_fused_weight_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
-  auto hidden_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0);
-  auto embed_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[768])), 0);
+  vector_f32 hidden_f32;
+  vector_f32 embed_f32;
+  vector_f32 tmp;
+  asc_loadalign(hidden_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0);
+  asc_loadalign(embed_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[768])), 0);
   vector_bool v = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32, embed_f32, v, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1536])), 0, v);
-  auto hidden_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0);
-  auto embed_f32_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[832])), 0);
+  asc_mul(tmp, hidden_f32, embed_f32, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1536])), tmp, 0, v);
+  asc_loadalign(hidden_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0);
+  asc_loadalign(embed_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[832])), 0);
   vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_1, embed_f32_1, v_1, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1600])), 0, v_1);
-  auto hidden_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[128])), 0);
-  auto embed_f32_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[896])), 0);
+  asc_mul(tmp, hidden_f32, embed_f32, v_1);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1600])), tmp, 0, v_1);
+  asc_loadalign(hidden_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[128])), 0);
+  asc_loadalign(embed_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[896])), 0);
   vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_2, embed_f32_2, v_2, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1664])), 0, v_2);
-  auto hidden_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[192])), 0);
-  auto embed_f32_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[960])), 0);
+  asc_mul(tmp, hidden_f32, embed_f32, v_2);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1664])), tmp, 0, v_2);
+  asc_loadalign(hidden_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[192])), 0);
+  asc_loadalign(embed_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[960])), 0);
   vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_norm(simd_inst::vmul(hidden_f32_3, embed_f32_3, v_3, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1728])), 0, v_3);
+  asc_mul(tmp, hidden_f32, embed_f32, v_3);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1728])), tmp, 0, v_3);
 }
 
 extern "C" __global__ __vector__ void engram_fused_weight_kernel_asc_kernel(__gm__ float* weight_embed, __gm__ float* weight_fused, __gm__ float* weight_hidden) {
@@ -33,3 +42,87 @@ extern "C" __global__ __vector__ void engram_fused_weight_kernel_asc_kernel(__gm
   asc_copy_ub2gm_align((__gm__ uint8_t*)((&(weight_fused[(((((int32_t)block_idx) % 4) * 4096) + ((((int32_t)block_idx) / 4) * 256))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[1536]))), 1, 1024, static_cast<asc_store_l2_cache_mode>(4), 1024, 1024);
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kHc = 4;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kElems = (int64_t)kHc * kHidden;
+  constexpr size_t kBytes = (size_t)kElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_hidden = nullptr;
+  float* h_embed = nullptr;
+  float* h_out = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_hidden, kBytes);
+  aclrtMallocHost((void**)&h_embed, kBytes);
+  aclrtMallocHost((void**)&h_out, kBytes);
+  aclrtMallocHost((void**)&h_want, kBytes);
+
+  for (int64_t i = 0; i < kElems; ++i) {
+    const float a = (float)(((i * 13) % 31) - 15) * 0.25f;
+    const float b = (float)(((i * 7) % 23) - 11) * 0.5f;
+    h_hidden[i] = a;
+    h_embed[i] = b;
+    h_want[i] = a * b;
+    h_out[i] = kSentinel;
+  }
+
+  void* d_hidden = nullptr;
+  void* d_embed = nullptr;
+  void* d_out = nullptr;
+  aclrtMalloc(&d_hidden, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_embed, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_out, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_hidden, kBytes, h_hidden, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_embed, kBytes, h_embed, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_out, kBytes, h_out, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  engram_fused_weight_kernel_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_hidden, (float*)d_out, (float*)d_embed);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_out, kBytes, d_out, kBytes, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kElems; ++i) {
+    const float got = h_out[i];
+    const float want = h_want[i];
+    if (got == kSentinel) ++unwritten;
+    const double diff = (double)got - (double)want;
+    const double abs_err = diff < 0.0 ? -diff : diff;
+    if (abs_err > max_abs) max_abs = abs_err;
+    if (got != want) {
+      if (mismatches < 8) {
+        printf("weight_fused[%lld]: got %.9g, expected %.9g\n", (long long)i, got, want);
+      }
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("engram_fused_weight: hc=%d hidden=%d  elems=%lld  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kHc, kHidden, (long long)kElems, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_hidden);
+  aclrtFree(d_embed);
+  aclrtFree(d_out);
+  aclrtFreeHost(h_hidden);
+  aclrtFreeHost(h_embed);
+  aclrtFreeHost(h_out);
+  aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}

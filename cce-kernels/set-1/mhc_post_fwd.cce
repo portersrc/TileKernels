@@ -1,89 +1,91 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void mhc_post_fwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t comb_res_mix_ub_version_counter_1) {
   vector_f32 comb_mix[16];
   vector_f32 post_mix[4];
   vector_f32 out_reg[4];
   vector_f32 res[4];
-  comb_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55296)])), 0);
-  comb_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55297)])), 0);
-  comb_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55298)])), 0);
-  comb_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55299)])), 0);
-  comb_mix[4] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55300)])), 0);
-  comb_mix[5] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55301)])), 0);
-  comb_mix[6] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55302)])), 0);
-  comb_mix[7] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55303)])), 0);
-  comb_mix[8] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55304)])), 0);
-  comb_mix[9] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55305)])), 0);
-  comb_mix[10] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55306)])), 0);
-  comb_mix[11] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55307)])), 0);
-  comb_mix[12] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55308)])), 0);
-  comb_mix[13] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55309)])), 0);
-  comb_mix[14] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55310)])), 0);
-  comb_mix[15] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55311)])), 0);
-  post_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55344)])), 0);
-  post_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55345)])), 0);
-  post_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55346)])), 0);
-  post_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55347)])), 0);
+  asc_loadalign_brc_elem(comb_mix[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55296)])), 0);
+  asc_loadalign_brc_elem(comb_mix[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55297)])), 0);
+  asc_loadalign_brc_elem(comb_mix[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55298)])), 0);
+  asc_loadalign_brc_elem(comb_mix[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55299)])), 0);
+  asc_loadalign_brc_elem(comb_mix[4], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55300)])), 0);
+  asc_loadalign_brc_elem(comb_mix[5], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55301)])), 0);
+  asc_loadalign_brc_elem(comb_mix[6], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55302)])), 0);
+  asc_loadalign_brc_elem(comb_mix[7], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55303)])), 0);
+  asc_loadalign_brc_elem(comb_mix[8], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55304)])), 0);
+  asc_loadalign_brc_elem(comb_mix[9], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55305)])), 0);
+  asc_loadalign_brc_elem(comb_mix[10], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55306)])), 0);
+  asc_loadalign_brc_elem(comb_mix[11], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55307)])), 0);
+  asc_loadalign_brc_elem(comb_mix[12], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55308)])), 0);
+  asc_loadalign_brc_elem(comb_mix[13], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55309)])), 0);
+  asc_loadalign_brc_elem(comb_mix[14], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55310)])), 0);
+  asc_loadalign_brc_elem(comb_mix[15], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 16) + ((comb_res_mix_ub_version_counter_1 % 3) * 16)) + 55311)])), 0);
+  asc_loadalign_brc_elem(post_mix[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55344)])), 0);
+  asc_loadalign_brc_elem(post_mix[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55345)])), 0);
+  asc_loadalign_brc_elem(post_mix[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55346)])), 0);
+  asc_loadalign_brc_elem(post_mix[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((comb_res_mix_ub_version_counter_1 % 3) * 8)) + 55347)])), 0);
   for (int32_t c = 0; c < 32; ++c) {
-    auto x_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 2048) + ((comb_res_mix_ub_version_counter_1 % 3) * 2048)) + (c * 64)) + 49152)])), 0);
-    res[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64))])), 0);
-    res[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 2048)])), 0);
-    res[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 4096)])), 0);
-    res[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 6144)])), 0);
+    vector_f32 x_f32; asc_loadalign(x_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 2048) + ((comb_res_mix_ub_version_counter_1 % 3) * 2048)) + (c * 64)) + 49152)])), 0);
+    asc_loadalign(res[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64))])), 0);
+    asc_loadalign(res[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 2048)])), 0);
+    asc_loadalign(res[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 4096)])), 0);
+    asc_loadalign(res[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 6144)])), 0);
     vector_bool v = asc_create_mask_b32(PAT_ALL);
-    out_reg[0] = simd_inst::vmul(x_f32, post_mix[0], v, MODE_ZEROING);
+    asc_mul(out_reg[0], x_f32, post_mix[0], v);
     vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
-    out_reg[1] = simd_inst::vmul(x_f32, post_mix[1], v_1, MODE_ZEROING);
+    asc_mul(out_reg[1], x_f32, post_mix[1], v_1);
     vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
-    out_reg[2] = simd_inst::vmul(x_f32, post_mix[2], v_2, MODE_ZEROING);
+    asc_mul(out_reg[2], x_f32, post_mix[2], v_2);
     vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
-    out_reg[3] = simd_inst::vmul(x_f32, post_mix[3], v_3, MODE_ZEROING);
+    asc_mul(out_reg[3], x_f32, post_mix[3], v_3);
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[0])), res[0], comb_mix[0], v_4, MODE_ZEROING);
+    ::vmula(out_reg[0], res[0], comb_mix[0], v_4, MODE_ZEROING);
     vector_bool v_5 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[1])), res[0], comb_mix[1], v_5, MODE_ZEROING);
+    ::vmula(out_reg[1], res[0], comb_mix[1], v_5, MODE_ZEROING);
     vector_bool v_6 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[2])), res[0], comb_mix[2], v_6, MODE_ZEROING);
+    ::vmula(out_reg[2], res[0], comb_mix[2], v_6, MODE_ZEROING);
     vector_bool v_7 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[3])), res[0], comb_mix[3], v_7, MODE_ZEROING);
+    ::vmula(out_reg[3], res[0], comb_mix[3], v_7, MODE_ZEROING);
     vector_bool v_8 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[0])), res[1], comb_mix[4], v_8, MODE_ZEROING);
+    ::vmula(out_reg[0], res[1], comb_mix[4], v_8, MODE_ZEROING);
     vector_bool v_9 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[1])), res[1], comb_mix[5], v_9, MODE_ZEROING);
+    ::vmula(out_reg[1], res[1], comb_mix[5], v_9, MODE_ZEROING);
     vector_bool v_10 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[2])), res[1], comb_mix[6], v_10, MODE_ZEROING);
+    ::vmula(out_reg[2], res[1], comb_mix[6], v_10, MODE_ZEROING);
     vector_bool v_11 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[3])), res[1], comb_mix[7], v_11, MODE_ZEROING);
+    ::vmula(out_reg[3], res[1], comb_mix[7], v_11, MODE_ZEROING);
     vector_bool v_12 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[0])), res[2], comb_mix[8], v_12, MODE_ZEROING);
+    ::vmula(out_reg[0], res[2], comb_mix[8], v_12, MODE_ZEROING);
     vector_bool v_13 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[1])), res[2], comb_mix[9], v_13, MODE_ZEROING);
+    ::vmula(out_reg[1], res[2], comb_mix[9], v_13, MODE_ZEROING);
     vector_bool v_14 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[2])), res[2], comb_mix[10], v_14, MODE_ZEROING);
+    ::vmula(out_reg[2], res[2], comb_mix[10], v_14, MODE_ZEROING);
     vector_bool v_15 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[3])), res[2], comb_mix[11], v_15, MODE_ZEROING);
+    ::vmula(out_reg[3], res[2], comb_mix[11], v_15, MODE_ZEROING);
     vector_bool v_16 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[0])), res[3], comb_mix[12], v_16, MODE_ZEROING);
+    ::vmula(out_reg[0], res[3], comb_mix[12], v_16, MODE_ZEROING);
     vector_bool v_17 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[1])), res[3], comb_mix[13], v_17, MODE_ZEROING);
+    ::vmula(out_reg[1], res[3], comb_mix[13], v_17, MODE_ZEROING);
     vector_bool v_18 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[2])), res[3], comb_mix[14], v_18, MODE_ZEROING);
+    ::vmula(out_reg[2], res[3], comb_mix[14], v_18, MODE_ZEROING);
     vector_bool v_19 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vmula((&(out_reg[3])), res[3], comb_mix[15], v_19, MODE_ZEROING);
+    ::vmula(out_reg[3], res[3], comb_mix[15], v_19, MODE_ZEROING);
     auto val = out_reg[0];
     vector_bool v_20 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 24576)])), 0, v_20);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 24576)])), val, 0, v_20);
     auto val_1 = out_reg[1];
     vector_bool v_21 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(val_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 26624)])), 0, v_21);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 26624)])), val_1, 0, v_21);
     auto val_2 = out_reg[2];
     vector_bool v_22 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(val_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 28672)])), 0, v_22);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 28672)])), val_2, 0, v_22);
     auto val_3 = out_reg[3];
     vector_bool v_23 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(val_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 30720)])), 0, v_23);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((comb_res_mix_ub_version_counter_1 % 3) >> 31)) * 8192) + ((comb_res_mix_ub_version_counter_1 % 3) * 8192)) + (c * 64)) + 30720)])), val_3, 0, v_23);
   }
 }
 
@@ -125,3 +127,128 @@ extern "C" __global__ __vector__ void mhc_post_fwd_asc_kernel(__gm__ float* comb
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 8;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kMhc = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kXElems = (int64_t)kNumTokens * kHidden;
+  constexpr int64_t kResElems = (int64_t)kNumTokens * kMhc * kHidden;
+  constexpr int64_t kOutElems = kResElems;
+  constexpr int64_t kMixElems = (int64_t)kNumTokens * kMhc;
+  constexpr int64_t kCombElems = (int64_t)kNumTokens * kMhc * kMhc;
+  constexpr size_t kBytesX = (size_t)kXElems * sizeof(float);
+  constexpr size_t kBytesRes = (size_t)kResElems * sizeof(float);
+  constexpr size_t kBytesOut = (size_t)kOutElems * sizeof(float);
+  constexpr size_t kBytesPost = (size_t)kMixElems * sizeof(float);
+  constexpr size_t kBytesComb = (size_t)kCombElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_res = nullptr;
+  float* h_post = nullptr;
+  float* h_comb = nullptr;
+  float* h_out = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_res, kBytesRes);
+  aclrtMallocHost((void**)&h_post, kBytesPost);
+  aclrtMallocHost((void**)&h_comb, kBytesComb);
+  aclrtMallocHost((void**)&h_out, kBytesOut);
+  aclrtMallocHost((void**)&h_want, kBytesOut);
+
+  for (int64_t i = 0; i < kXElems; ++i) {
+    h_x[i] = (float)(((i * 7) % 19) - 9) * 0.125f;
+  }
+  for (int64_t i = 0; i < kResElems; ++i) {
+    h_res[i] = (float)(((i * 11) % 17) - 8) * 0.0625f;
+  }
+  for (int64_t i = 0; i < kMixElems; ++i) {
+    h_post[i] = (float)(((i * 5) % 13) - 6) * 0.25f;
+  }
+  for (int64_t i = 0; i < kCombElems; ++i) {
+    h_comb[i] = (float)(((i * 3) % 11) - 5) * 0.125f;
+  }
+  for (int64_t i = 0; i < kOutElems; ++i) h_out[i] = kSentinel;
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t h = 0; h < kHidden; ++h) {
+      const float xv = h_x[(int64_t)t * kHidden + h];
+      for (int32_t m = 0; m < kMhc; ++m) {
+        float acc = xv * h_post[(int64_t)t * kMhc + m];
+        for (int32_t i = 0; i < kMhc; ++i) {
+          acc += h_res[((int64_t)t * kMhc + i) * kHidden + h] *
+                 h_comb[((int64_t)t * kMhc + i) * kMhc + m];
+        }
+        h_want[((int64_t)t * kMhc + m) * kHidden + h] = acc;
+      }
+    }
+  }
+
+  void* d_x = nullptr;
+  void* d_res = nullptr;
+  void* d_post = nullptr;
+  void* d_comb = nullptr;
+  void* d_out = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_res, kBytesRes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_post, kBytesPost, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_comb, kBytesComb, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_out, kBytesOut, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_res, kBytesRes, h_res, kBytesRes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_post, kBytesPost, h_post, kBytesPost, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_comb, kBytesComb, h_comb, kBytesComb, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_out, kBytesOut, h_out, kBytesOut, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  mhc_post_fwd_asc_kernel<<<kBlocks, nullptr, stream>>>(
+      (float*)d_comb, (float*)d_out, (float*)d_post, (float*)d_res, (float*)d_x, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_out, kBytesOut, d_out, kBytesOut, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kOutElems; ++i) {
+    const float got = h_out[i];
+    const float want = h_want[i];
+    if (got == kSentinel) ++unwritten;
+    const double d = (double)got - (double)want;
+    const double e = d < 0.0 ? -d : d;
+    if (e > max_abs) max_abs = e;
+    if (e > 1e-5) {
+      if (mismatches < 8) printf("out[%lld]: got %.9g, expected %.9g\n", (long long)i, got, want);
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("mhc_post_fwd: tokens=%d hidden=%d mhc=%d  elems=%lld  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kHidden, kMhc, (long long)kOutElems, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x);
+  aclrtFree(d_res);
+  aclrtFree(d_post);
+  aclrtFree(d_comb);
+  aclrtFree(d_out);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_res);
+  aclrtFreeHost(h_post);
+  aclrtFreeHost(h_comb);
+  aclrtFreeHost(h_out);
+  aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}

@@ -1,29 +1,30 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void _rope_kernel_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t cos_sin_ub_version_counter_1) {
   vector_f32 first;
   vector_f32 second;
+  vector_f32 cosine;
+  vector_f32 neg_sine;
+  vector_f32 sine;
   vector_f32 out_first;
   vector_f32 out_second;
   for (int32_t row = 0; row < 4; ++row) {
-    auto cosine = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 512) + ((cos_sin_ub_version_counter_1 % 3) * 512)) + (row * 128)) + 49152)])), 0);
-    auto neg_sine = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 512) + ((cos_sin_ub_version_counter_1 % 3) * 512)) + (row * 128)) + 49216)])), 0);
+    asc_loadalign(cosine, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 512) + ((cos_sin_ub_version_counter_1 % 3) * 512)) + (row * 128)) + 49152)])), 0);
+    asc_loadalign(neg_sine, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 512) + ((cos_sin_ub_version_counter_1 % 3) * 512)) + (row * 128)) + 49216)])), 0);
     vector_bool v = asc_create_mask_b32(PAT_ALL);
-    auto sine = simd_inst::vneg(neg_sine, v, MODE_ZEROING);
+    asc_neg(sine, neg_sine, v);
     for (int32_t second_head = 0; second_head < 32; ++second_head) {
-      first = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128))])), 0);
-      second = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128)) + 64)])), 0);
-      auto first_1 = first;
-      auto second_1 = second;
-      out_first = simd_inst::vmul(second_1, sine, v, MODE_ZEROING);
-      simd_inst::vmula((&(out_first)), first_1, cosine, v, MODE_ZEROING);
-      out_second = simd_inst::vmul(second_1, cosine, v, MODE_ZEROING);
-      simd_inst::vmula((&(out_second)), first_1, neg_sine, v, MODE_ZEROING);
-      auto first_2 = out_first;
-      auto second_2 = out_second;
-      simd_inst::vsts_norm(first_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128))])), 0, v);
-      simd_inst::vsts_norm(second_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128)) + 64)])), 0, v);
+      asc_loadalign(first, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128))])), 0);
+      asc_loadalign(second, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128)) + 64)])), 0);
+      asc_mul(out_first, second, sine, v);
+      ::vmula(out_first, first, cosine, v, MODE_ZEROING);
+      asc_mul(out_second, second, cosine, v);
+      ::vmula(out_second, first, neg_sine, v, MODE_ZEROING);
+      asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128))])), out_first, 0, v);
+      asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((((3 & ((cos_sin_ub_version_counter_1 % 3) >> 31)) * 16384) + ((cos_sin_ub_version_counter_1 % 3) * 16384)) + (row * 4096)) + (second_head * 128)) + 64)])), out_second, 0, v);
     }
   }
 }
@@ -64,5 +65,114 @@ extern "C" __global__ __vector__ void _rope_kernel_kernel(__gm__ float* cos_sin_
   asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(0));
   asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(1));
   asc_sync_wait(PIPE_MTE3, PIPE_MTE2, static_cast<event_t>(2));
+}
+
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kBatch = 2;
+  constexpr int32_t kSeqlen = 10;
+  constexpr int32_t kHeads = 32;
+  constexpr int32_t kRotDim = 128;
+  constexpr int32_t kHalfDim = 64;
+  constexpr int32_t kSeqlenRo = 16;
+  constexpr int32_t kBlocks = 64;
+  constexpr int32_t kSeqlenOffset = 1;
+  constexpr int64_t kXElems = (int64_t)kBatch * kSeqlen * kHeads * kRotDim;
+  constexpr size_t kBytesX = (size_t)kXElems * sizeof(float);
+  constexpr size_t kBytesCache = (size_t)kSeqlenRo * kRotDim * sizeof(float);
+  constexpr size_t kBytesPos = (size_t)kBatch * kSeqlen * sizeof(int32_t);
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_x_want = nullptr;
+  float* h_cache = nullptr;
+  int32_t* h_pos = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_x_want, kBytesX);
+  aclrtMallocHost((void**)&h_cache, kBytesCache);
+  aclrtMallocHost((void**)&h_pos, kBytesPos);
+
+  for (int64_t i = 0; i < (int64_t)kSeqlenRo * kRotDim; ++i) {
+    h_cache[i] = (float)(((i * 13) % 37) - 18) * 0.03125f;
+  }
+  for (int32_t b = 0; b < kBatch; ++b) {
+    for (int32_t s = 0; s < kSeqlen; ++s) {
+      h_pos[(int64_t)b * kSeqlen + s] = (b * 3 + s * 5) % kSeqlenRo;
+    }
+  }
+  for (int64_t i = 0; i < kXElems; ++i) {
+    h_x[i] = (float)(((i * 7) % 29) - 14) * 0.0625f;
+  }
+
+  for (int32_t b = 0; b < kBatch; ++b) {
+    for (int32_t s = 0; s < kSeqlen; ++s) {
+      const int32_t pos = h_pos[(int64_t)b * kSeqlen + s] + kSeqlenOffset;
+      const float* cache_row = h_cache + (int64_t)pos * kRotDim;
+      for (int32_t h = 0; h < kHeads; ++h) {
+        const int64_t base = (((int64_t)b * kSeqlen + s) * kHeads + h) * kRotDim;
+        for (int32_t d = 0; d < kHalfDim; ++d) {
+          const float first = h_x[base + d];
+          const float second = h_x[base + kHalfDim + d];
+          const float cosine = cache_row[d];
+          const float sine = cache_row[kHalfDim + d];
+          h_x_want[base + d] = first * cosine - second * sine;
+          h_x_want[base + kHalfDim + d] = second * cosine + first * sine;
+        }
+      }
+    }
+  }
+
+  void* d_x = nullptr;
+  void* d_cache = nullptr;
+  void* d_pos = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_cache, kBytesCache, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_pos, kBytesPos, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_cache, kBytesCache, h_cache, kBytesCache, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_pos, kBytesPos, h_pos, kBytesPos, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  _rope_kernel_kernel<<<kBlocks, nullptr, stream>>>(
+      (float*)d_cache, (int32_t*)d_pos, (float*)d_x, kBatch, kSeqlen, kSeqlen, kSeqlenOffset, kSeqlenRo, kBatch * kSeqlen * kHeads * kRotDim / kBatch);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_x, kBytesX, d_x, kBytesX, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kXElems; ++i) {
+    const float got = h_x[i];
+    const float want = h_x_want[i];
+    const double diff = (double)got - (double)want;
+    const double abs_err = diff < 0.0 ? -diff : diff;
+    if (abs_err > max_abs) max_abs = abs_err;
+    if (abs_err > 1e-5) {
+      if (mismatches < 8) printf("x[%lld]: got %.9g, expected %.9g\n", (long long)i, got, want);
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0);
+  printf("rope: batch=%d seqlen=%d heads=%d dim=%d  elems=%lld  mismatches=%d max_abs=%.3g  %s\n",
+         kBatch, kSeqlen, kHeads, kRotDim, (long long)kXElems, mismatches, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x);
+  aclrtFree(d_cache);
+  aclrtFree(d_pos);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_x_want);
+  aclrtFreeHost(h_cache);
+  aclrtFreeHost(h_pos);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
 }
 

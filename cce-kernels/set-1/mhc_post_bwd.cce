@@ -1,29 +1,31 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void mhc_post_bwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem) {
   vector_bool v = asc_create_mask_b32(PAT_ALL);
-  auto zero = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0, v);
-  simd_inst::vsts_norm(zero, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0, v);
+  vector_f32 zero; asc_duplicate_scalar(zero, 0.0f, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), zero, 0, v);
+  asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), zero, 0, v);
 }
 
 __simd_vf__ inline void mhc_post_bwd_asc_kernel_simd_vf_1(__ubuf__ uint8_t* buf_dyn_shmem, int32_t post_layer_mix_ub_version_counter_2, int32_t x_ub_version_counter_1) {
@@ -34,176 +36,218 @@ __simd_vf__ inline void mhc_post_bwd_asc_kernel_simd_vf_1(__ubuf__ uint8_t* buf_
   vector_f32 d_res_reg;
   vector_f32 post_acc_reg;
   vector_f32 d_comb_mix_mi[4];
-  post_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58656)])), 0);
-  post_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58657)])), 0);
-  post_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58658)])), 0);
-  post_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58659)])), 0);
-  comb_mix[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58624)])), 0);
-  comb_mix[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58625)])), 0);
-  comb_mix[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58626)])), 0);
-  comb_mix[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58627)])), 0);
-  comb_mix[4] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58628)])), 0);
-  comb_mix[5] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58629)])), 0);
-  comb_mix[6] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58630)])), 0);
-  comb_mix[7] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58631)])), 0);
-  comb_mix[8] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58632)])), 0);
-  comb_mix[9] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58633)])), 0);
-  comb_mix[10] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58634)])), 0);
-  comb_mix[11] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58635)])), 0);
-  comb_mix[12] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58636)])), 0);
-  comb_mix[13] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58637)])), 0);
-  comb_mix[14] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58638)])), 0);
-  comb_mix[15] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58639)])), 0);
+  asc_loadalign_brc_elem(post_mix[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58656)])), 0);
+  asc_loadalign_brc_elem(post_mix[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58657)])), 0);
+  asc_loadalign_brc_elem(post_mix[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58658)])), 0);
+  asc_loadalign_brc_elem(post_mix[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 8) + 58659)])), 0);
+  asc_loadalign_brc_elem(comb_mix[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58624)])), 0);
+  asc_loadalign_brc_elem(comb_mix[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58625)])), 0);
+  asc_loadalign_brc_elem(comb_mix[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58626)])), 0);
+  asc_loadalign_brc_elem(comb_mix[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58627)])), 0);
+  asc_loadalign_brc_elem(comb_mix[4], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58628)])), 0);
+  asc_loadalign_brc_elem(comb_mix[5], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58629)])), 0);
+  asc_loadalign_brc_elem(comb_mix[6], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58630)])), 0);
+  asc_loadalign_brc_elem(comb_mix[7], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58631)])), 0);
+  asc_loadalign_brc_elem(comb_mix[8], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58632)])), 0);
+  asc_loadalign_brc_elem(comb_mix[9], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58633)])), 0);
+  asc_loadalign_brc_elem(comb_mix[10], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58634)])), 0);
+  asc_loadalign_brc_elem(comb_mix[11], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58635)])), 0);
+  asc_loadalign_brc_elem(comb_mix[12], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58636)])), 0);
+  asc_loadalign_brc_elem(comb_mix[13], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58637)])), 0);
+  asc_loadalign_brc_elem(comb_mix[14], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58638)])), 0);
+  asc_loadalign_brc_elem(comb_mix[15], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((post_layer_mix_ub_version_counter_2 & 1) * 16) + 58639)])), 0);
   for (int32_t c = 0; c < 32; ++c) {
-    auto x_f32 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 2048) + (c * 64)) + 49152)])), 0);
-    d_o_reg[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_ub_version_counter_1 & 1) * 8192) + (c * 64))])), 0);
-    d_o_reg[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 2048)])), 0);
-    d_o_reg[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 4096)])), 0);
-    d_o_reg[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 6144)])), 0);
+    vector_f32 x_f32; asc_loadalign(x_f32, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 2048) + (c * 64)) + 49152)])), 0);
+    asc_loadalign(d_o_reg[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_ub_version_counter_1 & 1) * 8192) + (c * 64))])), 0);
+    asc_loadalign(d_o_reg[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 2048)])), 0);
+    asc_loadalign(d_o_reg[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 4096)])), 0);
+    asc_loadalign(d_o_reg[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 6144)])), 0);
     vector_bool v = asc_create_mask_b32(PAT_ALL);
-    d_x_reg = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-    simd_inst::vmula((&(d_x_reg)), d_o_reg[0], post_mix[0], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_x_reg)), d_o_reg[1], post_mix[1], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_x_reg)), d_o_reg[2], post_mix[2], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_x_reg)), d_o_reg[3], post_mix[3], v, MODE_ZEROING);
+    asc_duplicate_scalar(d_x_reg, 0.0f, v);
+    ::vmula(d_x_reg, d_o_reg[0], post_mix[0], v, MODE_ZEROING);
+    ::vmula(d_x_reg, d_o_reg[1], post_mix[1], v, MODE_ZEROING);
+    ::vmula(d_x_reg, d_o_reg[2], post_mix[2], v, MODE_ZEROING);
+    ::vmula(d_x_reg, d_o_reg[3], post_mix[3], v, MODE_ZEROING);
     auto val = d_x_reg;
-    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 2048) + (c * 64)) + 53248)])), 0, v);
-    post_acc_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0);
-    simd_inst::vmula((&(post_acc_reg)), d_o_reg[0], x_f32, v, MODE_ZEROING);
-    simd_inst::vsts_norm(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0, v);
-    post_acc_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0);
-    simd_inst::vmula((&(post_acc_reg)), d_o_reg[1], x_f32, v, MODE_ZEROING);
-    simd_inst::vsts_norm(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0, v);
-    post_acc_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0);
-    simd_inst::vmula((&(post_acc_reg)), d_o_reg[2], x_f32, v, MODE_ZEROING);
-    simd_inst::vsts_norm(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0, v);
-    post_acc_reg = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0);
-    simd_inst::vmula((&(post_acc_reg)), d_o_reg[3], x_f32, v, MODE_ZEROING);
-    simd_inst::vsts_norm(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0, v);
-    auto res_mi = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 16384)])), 0);
-    d_comb_mix_mi[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0);
-    d_comb_mix_mi[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0);
-    d_comb_mix_mi[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0);
-    d_comb_mix_mi[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0);
-    d_res_reg = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[0], comb_mix[0], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[0])), d_o_reg[0], res_mi, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[1], comb_mix[1], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[1])), d_o_reg[1], res_mi, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[2], comb_mix[2], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[2])), d_o_reg[2], res_mi, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[3], comb_mix[3], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[3])), d_o_reg[3], res_mi, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 2048) + (c * 64)) + 53248)])), val, 0, v);
+    asc_loadalign(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0);
+    ::vmula(post_acc_reg, d_o_reg[0], x_f32, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), post_acc_reg, 0, v);
+    asc_loadalign(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0);
+    ::vmula(post_acc_reg, d_o_reg[1], x_f32, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), post_acc_reg, 0, v);
+    asc_loadalign(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0);
+    ::vmula(post_acc_reg, d_o_reg[2], x_f32, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), post_acc_reg, 0, v);
+    asc_loadalign(post_acc_reg, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0);
+    ::vmula(post_acc_reg, d_o_reg[3], x_f32, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), post_acc_reg, 0, v);
+    vector_f32 res_mi; asc_loadalign(res_mi, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 16384)])), 0);
+    asc_loadalign(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0);
+    asc_loadalign(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0);
+    asc_loadalign(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0);
+    asc_loadalign(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0);
+    asc_duplicate_scalar(d_res_reg, 0.0f, v);
+    ::vmula(d_res_reg, d_o_reg[0], comb_mix[0], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[0], d_o_reg[0], res_mi, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[1], comb_mix[1], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[1], d_o_reg[1], res_mi, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[2], comb_mix[2], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[2], d_o_reg[2], res_mi, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[3], comb_mix[3], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[3], d_o_reg[3], res_mi, v, MODE_ZEROING);
     auto val_1 = d_res_reg;
-    simd_inst::vsts_norm(val_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 32768)])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0, v);
-    auto res_mi_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 18432)])), 0);
-    d_comb_mix_mi[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0);
-    d_comb_mix_mi[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0);
-    d_comb_mix_mi[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0);
-    d_comb_mix_mi[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0);
-    d_res_reg = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[0], comb_mix[4], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[0])), d_o_reg[0], res_mi_1, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[1], comb_mix[5], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[1])), d_o_reg[1], res_mi_1, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[2], comb_mix[6], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[2])), d_o_reg[2], res_mi_1, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[3], comb_mix[7], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[3])), d_o_reg[3], res_mi_1, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 32768)])), val_1, 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), d_comb_mix_mi[0], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), d_comb_mix_mi[1], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), d_comb_mix_mi[2], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), d_comb_mix_mi[3], 0, v);
+    vector_f32 res_mi_1; asc_loadalign(res_mi_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 18432)])), 0);
+    asc_loadalign(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0);
+    asc_loadalign(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0);
+    asc_loadalign(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0);
+    asc_loadalign(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0);
+    asc_duplicate_scalar(d_res_reg, 0.0f, v);
+    ::vmula(d_res_reg, d_o_reg[0], comb_mix[4], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[0], d_o_reg[0], res_mi_1, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[1], comb_mix[5], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[1], d_o_reg[1], res_mi_1, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[2], comb_mix[6], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[2], d_o_reg[2], res_mi_1, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[3], comb_mix[7], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[3], d_o_reg[3], res_mi_1, v, MODE_ZEROING);
     auto val_2 = d_res_reg;
-    simd_inst::vsts_norm(val_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 34816)])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0, v);
-    auto res_mi_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 20480)])), 0);
-    d_comb_mix_mi[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0);
-    d_comb_mix_mi[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0);
-    d_comb_mix_mi[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0);
-    d_comb_mix_mi[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0);
-    d_res_reg = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[0], comb_mix[8], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[0])), d_o_reg[0], res_mi_2, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[1], comb_mix[9], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[1])), d_o_reg[1], res_mi_2, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[2], comb_mix[10], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[2])), d_o_reg[2], res_mi_2, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[3], comb_mix[11], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[3])), d_o_reg[3], res_mi_2, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 34816)])), val_2, 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), d_comb_mix_mi[0], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), d_comb_mix_mi[1], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), d_comb_mix_mi[2], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), d_comb_mix_mi[3], 0, v);
+    vector_f32 res_mi_2; asc_loadalign(res_mi_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 20480)])), 0);
+    asc_loadalign(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0);
+    asc_loadalign(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0);
+    asc_loadalign(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0);
+    asc_loadalign(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0);
+    asc_duplicate_scalar(d_res_reg, 0.0f, v);
+    ::vmula(d_res_reg, d_o_reg[0], comb_mix[8], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[0], d_o_reg[0], res_mi_2, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[1], comb_mix[9], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[1], d_o_reg[1], res_mi_2, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[2], comb_mix[10], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[2], d_o_reg[2], res_mi_2, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[3], comb_mix[11], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[3], d_o_reg[3], res_mi_2, v, MODE_ZEROING);
     auto val_3 = d_res_reg;
-    simd_inst::vsts_norm(val_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 36864)])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0, v);
-    auto res_mi_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 22528)])), 0);
-    d_comb_mix_mi[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0);
-    d_comb_mix_mi[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0);
-    d_comb_mix_mi[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0);
-    d_comb_mix_mi[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0);
-    d_res_reg = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[0], comb_mix[12], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[0])), d_o_reg[0], res_mi_3, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[1], comb_mix[13], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[1])), d_o_reg[1], res_mi_3, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[2], comb_mix[14], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[2])), d_o_reg[2], res_mi_3, v, MODE_ZEROING);
-    simd_inst::vmula((&(d_res_reg)), d_o_reg[3], comb_mix[15], v, MODE_ZEROING);
-    simd_inst::vmula((&(d_comb_mix_mi[3])), d_o_reg[3], res_mi_3, v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 36864)])), val_3, 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), d_comb_mix_mi[0], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), d_comb_mix_mi[1], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), d_comb_mix_mi[2], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), d_comb_mix_mi[3], 0, v);
+    vector_f32 res_mi_3; asc_loadalign(res_mi_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 22528)])), 0);
+    asc_loadalign(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0);
+    asc_loadalign(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0);
+    asc_loadalign(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0);
+    asc_loadalign(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0);
+    asc_duplicate_scalar(d_res_reg, 0.0f, v);
+    ::vmula(d_res_reg, d_o_reg[0], comb_mix[12], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[0], d_o_reg[0], res_mi_3, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[1], comb_mix[13], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[1], d_o_reg[1], res_mi_3, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[2], comb_mix[14], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[2], d_o_reg[2], res_mi_3, v, MODE_ZEROING);
+    ::vmula(d_res_reg, d_o_reg[3], comb_mix[15], v, MODE_ZEROING);
+    ::vmula(d_comb_mix_mi[3], d_o_reg[3], res_mi_3, v, MODE_ZEROING);
     auto val_4 = d_res_reg;
-    simd_inst::vsts_norm(val_4, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 38912)])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0, v);
-    simd_inst::vsts_norm(d_comb_mix_mi[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_ub_version_counter_1 & 1) * 8192) + (c * 64)) + 38912)])), val_4, 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), d_comb_mix_mi[0], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), d_comb_mix_mi[1], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), d_comb_mix_mi[2], 0, v);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), d_comb_mix_mi[3], 0, v);
   }
 }
 
 __simd_vf__ inline void mhc_post_bwd_asc_kernel_simd_vf_2(__ubuf__ uint8_t* buf_dyn_shmem) {
+  vector_f32 src;
+  vector_f32 red;
   vector_bool v = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0), v, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58688])), 0, v);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58368])), 0);
+  asc_reduce_sum(red, src, v);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58688])), red, 0);
   vector_bool v_1 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0), v_1, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58689])), 0, v_1);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58432])), 0);
+  asc_reduce_sum(red, src, v_1);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58689])), red, 0);
   vector_bool v_2 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0), v_2, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58690])), 0, v_2);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58496])), 0);
+  asc_reduce_sum(red, src, v_2);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58690])), red, 0);
   vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0), v_3, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58691])), 0, v_3);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58560])), 0);
+  asc_reduce_sum(red, src, v_3);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58691])), red, 0);
   vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0), v_4, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58672])), 0, v_4);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57344])), 0);
+  asc_reduce_sum(red, src, v_4);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58672])), red, 0);
   vector_bool v_5 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0), v_5, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58673])), 0, v_5);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57408])), 0);
+  asc_reduce_sum(red, src, v_5);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58673])), red, 0);
   vector_bool v_6 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0), v_6, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58674])), 0, v_6);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57472])), 0);
+  asc_reduce_sum(red, src, v_6);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58674])), red, 0);
   vector_bool v_7 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0), v_7, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58675])), 0, v_7);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57536])), 0);
+  asc_reduce_sum(red, src, v_7);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58675])), red, 0);
   vector_bool v_8 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0), v_8, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58676])), 0, v_8);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57600])), 0);
+  asc_reduce_sum(red, src, v_8);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58676])), red, 0);
   vector_bool v_9 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0), v_9, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58677])), 0, v_9);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57664])), 0);
+  asc_reduce_sum(red, src, v_9);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58677])), red, 0);
   vector_bool v_10 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0), v_10, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58678])), 0, v_10);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57728])), 0);
+  asc_reduce_sum(red, src, v_10);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58678])), red, 0);
   vector_bool v_11 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0), v_11, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58679])), 0, v_11);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57792])), 0);
+  asc_reduce_sum(red, src, v_11);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58679])), red, 0);
   vector_bool v_12 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0), v_12, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58680])), 0, v_12);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57856])), 0);
+  asc_reduce_sum(red, src, v_12);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58680])), red, 0);
   vector_bool v_13 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0), v_13, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58681])), 0, v_13);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57920])), 0);
+  asc_reduce_sum(red, src, v_13);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58681])), red, 0);
   vector_bool v_14 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0), v_14, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58682])), 0, v_14);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[57984])), 0);
+  asc_reduce_sum(red, src, v_14);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58682])), red, 0);
   vector_bool v_15 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0), v_15, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58683])), 0, v_15);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58048])), 0);
+  asc_reduce_sum(red, src, v_15);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58683])), red, 0);
   vector_bool v_16 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0), v_16, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58684])), 0, v_16);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58112])), 0);
+  asc_reduce_sum(red, src, v_16);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58684])), red, 0);
   vector_bool v_17 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0), v_17, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58685])), 0, v_17);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58176])), 0);
+  asc_reduce_sum(red, src, v_17);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58685])), red, 0);
   vector_bool v_18 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0), v_18, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58686])), 0, v_18);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58240])), 0);
+  asc_reduce_sum(red, src, v_18);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58686])), red, 0);
   vector_bool v_19 = asc_create_mask_b32(PAT_ALL);
-  simd_inst::vsts_1st(simd_inst::vcadd(simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0), v_19, MODE_ZEROING), (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58687])), 0, v_19);
+  asc_loadalign(src, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58304])), 0);
+  asc_reduce_sum(red, src, v_19);
+  asc_storealign_1st((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[58687])), red, 0);
 }
 
 extern "C" __global__ __vector__ void mhc_post_bwd_asc_kernel(__gm__ float* comb_res_mix, __gm__ float* d_comb_res_mix, __gm__ float* d_o, __gm__ float* d_post_layer_mix, __gm__ float* d_residual, __gm__ float* d_x, __gm__ float* post_layer_mix, __gm__ float* residual, __gm__ float* x, int32_t num_tokens) {
@@ -269,3 +313,178 @@ extern "C" __global__ __vector__ void mhc_post_bwd_asc_kernel(__gm__ float* comb
   asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 8;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kMhc = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kXElems = (int64_t)kNumTokens * kHidden;
+  constexpr int64_t kResElems = (int64_t)kNumTokens * kMhc * kHidden;
+  constexpr int64_t kDOElems = kResElems;
+  constexpr int64_t kPostElems = (int64_t)kNumTokens * kMhc;
+  constexpr int64_t kCombElems = (int64_t)kNumTokens * kMhc * kMhc;
+  constexpr size_t kBytesX = (size_t)kXElems * sizeof(float);
+  constexpr size_t kBytesRes = (size_t)kResElems * sizeof(float);
+  constexpr size_t kBytesDO = (size_t)kDOElems * sizeof(float);
+  constexpr size_t kBytesPost = (size_t)kPostElems * sizeof(float);
+  constexpr size_t kBytesComb = (size_t)kCombElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_res = nullptr;
+  float* h_post = nullptr;
+  float* h_comb = nullptr;
+  float* h_do = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_res, kBytesRes);
+  aclrtMallocHost((void**)&h_post, kBytesPost);
+  aclrtMallocHost((void**)&h_comb, kBytesComb);
+  aclrtMallocHost((void**)&h_do, kBytesDO);
+  for (int64_t i = 0; i < kXElems; ++i) h_x[i] = (float)(((i * 7) % 19) - 9) * 0.125f;
+  for (int64_t i = 0; i < kResElems; ++i) h_res[i] = (float)(((i * 11) % 17) - 8) * 0.0625f;
+  for (int64_t i = 0; i < kPostElems; ++i) h_post[i] = (float)(((i * 5) % 13) - 6) * 0.25f;
+  for (int64_t i = 0; i < kCombElems; ++i) h_comb[i] = (float)(((i * 3) % 11) - 5) * 0.125f;
+  for (int64_t i = 0; i < kDOElems; ++i) h_do[i] = (float)(((i * 13) % 23) - 11) * 0.0625f;
+
+  float* want_dx = nullptr;
+  float* want_dres = nullptr;
+  float* want_dpost = nullptr;
+  float* want_dcomb = nullptr;
+  aclrtMallocHost((void**)&want_dx, kBytesX);
+  aclrtMallocHost((void**)&want_dres, kBytesRes);
+  aclrtMallocHost((void**)&want_dpost, kBytesPost);
+  aclrtMallocHost((void**)&want_dcomb, kBytesComb);
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t m = 0; m < kMhc; ++m) {
+      float dpost_acc = 0.0f;
+      for (int32_t h = 0; h < kHidden; ++h) {
+        const float dov = h_do[((int64_t)t * kMhc + m) * kHidden + h];
+        dpost_acc += dov * h_x[(int64_t)t * kHidden + h];
+      }
+      want_dpost[(int64_t)t * kMhc + m] = dpost_acc;
+      for (int32_t i = 0; i < kMhc; ++i) {
+        float dcomb_acc = 0.0f;
+        for (int32_t h = 0; h < kHidden; ++h) {
+          const float dov = h_do[((int64_t)t * kMhc + m) * kHidden + h];
+          dcomb_acc += dov * h_res[((int64_t)t * kMhc + i) * kHidden + h];
+        }
+        want_dcomb[((int64_t)t * kMhc + i) * kMhc + m] = dcomb_acc;
+      }
+    }
+    for (int32_t h = 0; h < kHidden; ++h) {
+      float dx_acc = 0.0f;
+      for (int32_t m = 0; m < kMhc; ++m) {
+        dx_acc += h_do[((int64_t)t * kMhc + m) * kHidden + h] * h_post[(int64_t)t * kMhc + m];
+      }
+      want_dx[(int64_t)t * kHidden + h] = dx_acc;
+      for (int32_t i = 0; i < kMhc; ++i) {
+        float dres_acc = 0.0f;
+        for (int32_t m = 0; m < kMhc; ++m) {
+          dres_acc += h_do[((int64_t)t * kMhc + m) * kHidden + h] *
+                      h_comb[((int64_t)t * kMhc + i) * kMhc + m];
+        }
+        want_dres[((int64_t)t * kMhc + i) * kHidden + h] = dres_acc;
+      }
+    }
+  }
+
+  void* d_x = nullptr;
+  void* d_res = nullptr;
+  void* d_post = nullptr;
+  void* d_comb = nullptr;
+  void* d_do = nullptr;
+  void* d_dx = nullptr;
+  void* d_dres = nullptr;
+  void* d_dpost = nullptr;
+  void* d_dcomb = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_res, kBytesRes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_post, kBytesPost, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_comb, kBytesComb, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_do, kBytesDO, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_dx, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_dres, kBytesRes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_dpost, kBytesPost, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_dcomb, kBytesComb, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_res, kBytesRes, h_res, kBytesRes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_post, kBytesPost, h_post, kBytesPost, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_comb, kBytesComb, h_comb, kBytesComb, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_do, kBytesDO, h_do, kBytesDO, ACL_MEMCPY_HOST_TO_DEVICE);
+  float* h_sentinel = nullptr;
+  aclrtMallocHost((void**)&h_sentinel, kBytesRes);
+  for (int64_t i = 0; i < kResElems; ++i) h_sentinel[i] = kSentinel;
+  aclrtMemcpy(d_dx, kBytesX, h_sentinel, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_dres, kBytesRes, h_sentinel, kBytesRes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_dpost, kBytesPost, h_sentinel, kBytesPost, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_dcomb, kBytesComb, h_sentinel, kBytesComb, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtFreeHost(h_sentinel);
+
+  mhc_post_bwd_asc_kernel<<<kBlocks, nullptr, stream>>>(
+      (float*)d_comb, (float*)d_dcomb, (float*)d_do, (float*)d_dpost, (float*)d_dres,
+      (float*)d_dx, (float*)d_post, (float*)d_res, (float*)d_x, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+
+  float* h_check = nullptr;
+  aclrtMallocHost((void**)&h_check, kBytesRes);
+  int mismatches = 0;
+  int unwritten = 0;
+  double max_abs = 0.0;
+  auto check_buf = [&](const char* name, void* d_buf, float* want, int64_t count, size_t bytes) {
+    aclrtMemcpy(h_check, bytes, d_buf, bytes, ACL_MEMCPY_DEVICE_TO_HOST);
+    for (int64_t i = 0; i < count; ++i) {
+      const float got = h_check[i];
+      const float w = want[i];
+      if (got == kSentinel) ++unwritten;
+      const double d = (double)got - (double)w;
+      const double e = d < 0.0 ? -d : d;
+      if (e > max_abs) max_abs = e;
+      if (e > 1e-4) {
+        if (mismatches < 8) printf("%s[%lld]: got %.9g, expected %.9g\n", name, (long long)i, got, w);
+        ++mismatches;
+      }
+    }
+  };
+  check_buf("d_x", d_dx, want_dx, kXElems, kBytesX);
+  check_buf("d_residual", d_dres, want_dres, kResElems, kBytesRes);
+  check_buf("d_post_layer_mix", d_dpost, want_dpost, kPostElems, kBytesPost);
+  check_buf("d_comb_res_mix", d_dcomb, want_dcomb, kCombElems, kBytesComb);
+  aclrtFreeHost(h_check);
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("mhc_post_bwd: tokens=%d hidden=%d mhc=%d  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kHidden, kMhc, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x);
+  aclrtFree(d_res);
+  aclrtFree(d_post);
+  aclrtFree(d_comb);
+  aclrtFree(d_do);
+  aclrtFree(d_dx);
+  aclrtFree(d_dres);
+  aclrtFree(d_dpost);
+  aclrtFree(d_dcomb);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_res);
+  aclrtFreeHost(h_post);
+  aclrtFreeHost(h_comb);
+  aclrtFreeHost(h_do);
+  aclrtFreeHost(want_dx);
+  aclrtFreeHost(want_dres);
+  aclrtFreeHost(want_dpost);
+  aclrtFreeHost(want_dcomb);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}

@@ -1,6 +1,1068 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <type_traits>
+#include "c_api/asc_simd.h"
+#include "simt_api/asc_bf16.h"
+#include "simt_api/asc_fp16.h"
+#include "simt_api/asc_fp8.h"
+#include "simt_api/asc_simt.h"
+
+namespace cce_simd {
+template <typename T> struct vec {};
+
+template <> struct vec<float> {
+  using type = vector_f32;
+};
+template <> struct vec<half> {
+  using type = vector_f16;
+};
+
+#if (__NPU_ARCH__ == 3510)
+template <> struct vec<bfloat16_t> {
+  using type = vector_bf16;
+};
+template <> struct vec<float8_e4m3_t> {
+  using type = vector_f8e4m3;
+};
+template <> struct vec<float8_e5m2_t> {
+  using type = vector_f8e5m2;
+};
+template <> struct vec<float8_e8m0_t> {
+  using type = vector_f8e8m0;
+};
+template <> struct vec<float4_e2m1x2_t> {
+  using type = vector_f4e2m1x2;
+};
+template <> struct vec<float4_e1m2x2_t> {
+  using type = vector_f4e1m2x2;
+};
+#endif
+
+template <> struct vec<uint32_t> {
+  using type = vector_u32;
+};
+
+template <> struct vec<uint16_t> {
+  using type = vector_u16;
+};
+
+template <> struct vec<uint8_t> {
+  using type = vector_u8;
+};
+
+template <> struct vec<int32_t> {
+  using type = vector_s32;
+};
+
+template <> struct vec<int16_t> {
+  using type = vector_s16;
+};
+
+template <> struct vec<int8_t> {
+  using type = vector_s8;
+};
+
+template <> struct vec<int64_t> {
+  using type = vector_s64;
+};
+
+template <> struct vec<uint64_t> {
+  using type = vector_u64;
+};
+
+template <typename FirstVec, typename SecondVec = FirstVec> struct vec_pair {
+  FirstVec v0;
+  SecondVec v1;
+};
+
+template <typename T> using vec_t = typename vec<T>::type;
+
+// C APIs produce a zeroing result for masked register operations. Legalized
+// MODE_MERGING calls use this helper to preserve inactive destination lanes,
+// matching the software merge in the CCE intrinsics on dav-3510.
+template <typename Vec>
+__simd_callee__ inline Vec merge_masked(Vec &dst, Vec result,
+                                        vector_bool mask) {
+  Vec old_dst = dst;
+  asc_select(dst, result, old_dst, mask);
+  return dst;
+}
+
+template <typename Vec, typename Pattern>
+__simd_callee__ inline vector_bool reduction_result_mask(Pattern pattern) {
+  if constexpr (std::is_same<Vec, vector_s8>::value ||
+                std::is_same<Vec, vector_u8>::value) {
+    return asc_create_mask_b8(pattern);
+  } else if constexpr (std::is_same<Vec, vector_s16>::value ||
+                       std::is_same<Vec, vector_u16>::value ||
+                       std::is_same<Vec, vector_f16>::value ||
+                       std::is_same<Vec, vector_bf16>::value) {
+    return asc_create_mask_b16(pattern);
+  } else {
+    return asc_create_mask_b32(pattern);
+  }
+}
+
+template <typename SrcVec> struct widen_vec {
+  using type = SrcVec;
+};
+
+template <> struct widen_vec<vector_s8> {
+  using type = vector_s16;
+};
+
+template <> struct widen_vec<vector_u8> {
+  using type = vector_u16;
+};
+
+template <> struct widen_vec<vector_s16> {
+  using type = vector_s32;
+};
+
+template <> struct widen_vec<vector_u16> {
+  using type = vector_u32;
+};
+
+template <typename SrcVec> using widen_vec_t = typename widen_vec<SrcVec>::type;
+
+// Single-distribution register loads. T determines the element width;
+// codegen selects one C API per distribution family.
+#define SIMD_INST_DEFINE_LOAD(Op, CApi)                                        \
+  template <typename T, typename Offset>                                       \
+  __simd_callee__ inline vec_t<T> Op(__ubuf__ T *src, Offset offset) {         \
+    vec_t<T> dst;                                                              \
+    CApi(dst, src, offset);                                                    \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename T>                                                        \
+  __simd_callee__ inline vec_pair<vec_t<T>, __ubuf__ T *> Op##_postupdate(     \
+      __ubuf__ T *src, int32_t offset) {                                       \
+    vec_pair<vec_t<T>, __ubuf__ T *> dst;                                      \
+    CApi##_postupdate(dst.v0, src, offset);                                    \
+    dst.v1 = src;                                                              \
+    return dst;                                                                \
+  }
+
+SIMD_INST_DEFINE_LOAD(vlds_norm, asc_loadalign)
+SIMD_INST_DEFINE_LOAD(vlds_brc_elem, asc_loadalign_brc_elem)
+SIMD_INST_DEFINE_LOAD(vlds_upsample, asc_loadalign_upsample)
+SIMD_INST_DEFINE_LOAD(vlds_downsample, asc_loadalign_downsample)
+SIMD_INST_DEFINE_LOAD(vlds_unpack, asc_loadalign_unpack)
+SIMD_INST_DEFINE_LOAD(vlds_unpack4, asc_loadalign_unpack4)
+SIMD_INST_DEFINE_LOAD(vlds_brc_datablock, asc_loadalign_brc_datablock)
+SIMD_INST_DEFINE_LOAD(vlds_brc_elem2datablock, asc_loadalign_brc_elem2datablock)
+
+#undef SIMD_INST_DEFINE_LOAD
+
+// Predicate-register loads. One entry per asc_loadalign* predicate variant;
+// mirrors the vlds_* split, so codegen selects the distribution by name
+// instead of threading a `dist` branch through the body.
+__simd_callee__ inline vector_bool plds_norm(__ubuf__ uint32_t *src,
+                                             int32_t offset) {
+  vector_bool dst;
+  asc_loadalign(dst, src, offset);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool plds_upsample(__ubuf__ uint32_t *src,
+                                                 int32_t offset) {
+  vector_bool dst;
+  asc_loadalign_upsample(dst, src, offset);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool plds_downsample(__ubuf__ uint32_t *src,
+                                                   int32_t offset) {
+  vector_bool dst;
+  asc_loadalign_downsample(dst, src, offset);
+  return dst;
+}
+
+// Predicate-register stores. One entry per asc_storealign* predicate variant.
+__simd_callee__ inline void psts_norm(vector_bool src, __ubuf__ uint32_t *base,
+                                      int32_t offset) {
+  asc_storealign(base, src, offset);
+}
+
+__simd_callee__ inline void psts_pack(vector_bool src, __ubuf__ uint32_t *base,
+                                      int32_t offset) {
+  asc_storealign_pack(base, src, offset);
+}
+
+// Dual-dest memory load (ASC DIST_DINTLV_B16). Prefer ::vld(dst0,dst1,...)
+// which wraps ::vlds on dav-3510; matches asc_loadalign_v2_impl.h.
+template <typename T, typename Dist>
+__simd_callee__ inline vec_pair<vec_t<T>> vld_x2(__ubuf__ T *src, Dist dist) {
+  vec_pair<vec_t<T>> dst;
+  asc_loadalign_deintlv(dst.v0, dst.v1, src);
+  return dst;
+}
+
+template <typename T, typename Offset, typename Dist>
+__simd_callee__ inline vec_pair<vec_t<T>> vld_x2(__ubuf__ T *src, Offset offset,
+                                                 Dist dist) {
+  vec_pair<vec_t<T>> dst;
+  asc_loadalign_deintlv(dst.v0, dst.v1, src, offset);
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline vec_t<T> vgatherb(__ubuf__ T *base, vector_u32 idx) {
+  vec_t<T> dst;
+  asc_gather_datablock(dst, base, idx);
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline vec_t<T> vgatherb(__ubuf__ T *base, vector_u32 idx,
+                                         vector_bool mask) {
+  vec_t<T> dst;
+  asc_gather_datablock(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename T, typename IdxVec>
+__simd_callee__ inline vec_t<T> vgather2(__ubuf__ T *base, IdxVec idx,
+                                         vector_bool mask) {
+  vec_t<T> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename IdxVec>
+__simd_callee__ inline widen_vec_t<vec_t<int8_t>>
+vgather2(__ubuf__ int8_t *base, IdxVec idx, vector_bool mask) {
+  widen_vec_t<vec_t<int8_t>> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename IdxVec>
+__simd_callee__ inline widen_vec_t<vec_t<uint8_t>>
+vgather2(__ubuf__ uint8_t *base, IdxVec idx, vector_bool mask) {
+  widen_vec_t<vec_t<uint8_t>> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename T, typename IdxVec>
+__simd_callee__ inline void vscatter(vec_t<T> data, __ubuf__ T *base,
+                                     IdxVec idx, vector_bool mask) {
+  asc_scatter(base, data, idx, mask);
+}
+
+__simd_callee__ inline vector_bool pand(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_and(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool por(vector_bool src_0, vector_bool src_1,
+                                       vector_bool mask) {
+  vector_bool dst;
+  asc_or(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool pxor(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_xor(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool pnot(vector_bool src, vector_bool mask) {
+  vector_bool dst;
+  asc_not(dst, src, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool psel(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_select(dst, src_0, src_1, mask);
+  return dst;
+}
+
+// Keep conversion dispatch on the CCE intrinsic to cover its full type matrix.
+// The trailing controls vary by dtype: part/round, optional rs/part, then mode.
+template <typename U, typename SrcVec, typename... Controls>
+__simd_callee__ inline vec_t<U> vcvt(SrcVec src, vector_bool mask,
+                                     Controls... controls) {
+  vec_t<U> dst;
+  ::vcvt(dst, src, mask, controls...);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vdintlv(SrcVec src_0, SrcVec src_1) {
+  vec_pair<SrcVec> dst;
+  asc_deintlv(dst.v0, dst.v1, src_0, src_1);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vintlv(SrcVec src_0, SrcVec src_1) {
+  vec_pair<SrcVec> dst;
+  asc_intlv(dst.v0, dst.v1, src_0, src_1);
+  return dst;
+}
+
+// -- Binary arithmetic
+// ----------------------------------------------------------
+
+// Vector and scalar RHS operands share the same zeroing/merging adapter.
+// LegalizeSimdMerging supplies dst only for MODE_MERGING calls.
+#define SIMD_INST_DEFINE_BINARY(Op, CApi)                                      \
+  template <typename SrcVec, typename RHS, typename Mode>                      \
+  __simd_callee__ inline SrcVec Op(SrcVec src_0, RHS src_1, vector_bool mask,  \
+                                   Mode) {                                     \
+    SrcVec dst;                                                                \
+    CApi(dst, src_0, src_1, mask);                                             \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename RHS, typename Mode>                      \
+  __simd_callee__ inline SrcVec Op(SrcVec &dst, SrcVec src_0, RHS src_1,       \
+                                   vector_bool mask, Mode) {                   \
+    SrcVec result;                                                             \
+    CApi(result, src_0, src_1, mask);                                          \
+    return merge_masked(dst, result, mask);                                    \
+  }
+
+SIMD_INST_DEFINE_BINARY(vadd, asc_add)
+SIMD_INST_DEFINE_BINARY(vsub, asc_sub)
+SIMD_INST_DEFINE_BINARY(vmul, asc_mul)
+SIMD_INST_DEFINE_BINARY(vdiv, asc_div)
+SIMD_INST_DEFINE_BINARY(vmax, asc_max)
+SIMD_INST_DEFINE_BINARY(vmin, asc_min)
+SIMD_INST_DEFINE_BINARY(vand, asc_and)
+SIMD_INST_DEFINE_BINARY(vor, asc_or)
+SIMD_INST_DEFINE_BINARY(vxor, asc_xor)
+SIMD_INST_DEFINE_BINARY(vshl, asc_shiftleft)
+SIMD_INST_DEFINE_BINARY(vshr, asc_shiftright)
+SIMD_INST_DEFINE_BINARY(vabsdif, asc_abs_sub)
+
+SIMD_INST_DEFINE_BINARY(vadds, asc_add_scalar)
+SIMD_INST_DEFINE_BINARY(vmaxs, asc_max_scalar)
+SIMD_INST_DEFINE_BINARY(vmins, asc_min_scalar)
+SIMD_INST_DEFINE_BINARY(vmuls, asc_mul_scalar)
+SIMD_INST_DEFINE_BINARY(vshls, asc_shiftleft_scalar)
+SIMD_INST_DEFINE_BINARY(vshrs, asc_shiftright_scalar)
+
+#undef SIMD_INST_DEFINE_BINARY
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vaddc(SrcVec src_0, SrcVec src_1, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_add(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+          reinterpret_cast<vector_u32 &>(src_0),
+          reinterpret_cast<vector_u32 &>(src_1), mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vsubc(SrcVec src_0, SrcVec src_1, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_sub(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+          reinterpret_cast<vector_u32 &>(src_0),
+          reinterpret_cast<vector_u32 &>(src_1), mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vaddcs(SrcVec src_0, SrcVec src_1, vector_bool carrysrcp, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_addc(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+           reinterpret_cast<vector_u32 &>(src_0),
+           reinterpret_cast<vector_u32 &>(src_1), carrysrcp, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vsubcs(SrcVec src_0, SrcVec src_1, vector_bool carrysrcp, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_subc(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+           reinterpret_cast<vector_u32 &>(src_0),
+           reinterpret_cast<vector_u32 &>(src_1), carrysrcp, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vmull(SrcVec src_0, SrcVec src_1,
+                                              vector_bool mask) {
+  vec_pair<SrcVec> dst;
+  asc_mull(dst.v0, dst.v1, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline void vmula(SrcVec *dst, SrcVec src_0, SrcVec src_1,
+                                  vector_bool mask, Mode mode) {
+  ::vmula(*dst, src_0, src_1, mask, mode);
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline void vmadd(SrcVec *dst, SrcVec src_0, SrcVec src_1,
+                                  vector_bool mask, Mode mode) {
+  ::vmadd(*dst, src_0, src_1, mask, mode);
+}
+
+template <typename SrcVec, typename ScalarT, typename Mode>
+__simd_callee__ inline void vaxpy(SrcVec *dst, SrcVec src, ScalarT scalar,
+                                  vector_bool mask, Mode mode) {
+  SrcVec old_dst = *dst;
+  SrcVec result = old_dst;
+  asc_axpy(result, src, scalar, mask);
+  if constexpr (mode == MODE_ZEROING) {
+    *dst = result;
+  } else {
+    asc_select(*dst, result, old_dst, mask);
+  }
+}
+
+template <typename SrcVec, typename ScalarT, typename Mode>
+__simd_callee__ inline void vaxpy(SrcVec &dst, SrcVec src, ScalarT scalar,
+                                  vector_bool mask, Mode mode) {
+  vaxpy(&dst, src, scalar, mask, mode);
+}
+
+// ============================================================================
+// Precision division matching Ascend DivPrecisionImpl / torch.npu behavior.
+// This intentionally keeps hardware FTZ/special-value behavior and only applies
+// the 0ULP error-correction core.
+// ============================================================================
+
+// Precision f32 division exposed under the historical vdiv_0ulp_ftz_true name.
+template <typename Mode>
+__simd_callee__ inline vector_f32
+vdiv_0ulp_ftz_true(vector_f32 src0, vector_f32 src1, vector_bool mask,
+                   Mode mode) {
+  constexpr uint32_t infNanBound = 0xff800000u;
+  constexpr uint32_t signBitNum = 0x80000000u;
+
+  vector_f32 regNegZero;
+  asc_duplicate_scalar((vector_u32 &)regNegZero, signBitNum, mask);
+
+  vector_f32 z;
+  asc_div(z, src0, src1, mask);
+
+  vector_u32 infNan;
+  asc_or(infNan, (vector_u32 &)z, (vector_u32 &)regNegZero, mask);
+
+  vector_f32 tmpDst = z;
+
+  vector_bool zeroCmp;
+  asc_eq_scalar(zeroCmp, z, 0.0f, mask);
+  vector_bool infNanCmp;
+  asc_ge_scalar(infNanCmp, infNan, infNanBound, mask);
+  asc_or(infNanCmp, infNanCmp, zeroCmp, mask);
+
+  vector_f32 y;
+  asc_mul_scalar(y, src1, -1.0f, mask);
+  vector_f32 r = src0;
+  ::vmula(r, z, y, mask, mode);
+
+  vector_f32 rPre, rNext, zPre, zNext;
+  asc_add_scalar((vector_s32 &)zPre, (vector_s32 &)z, -1, mask);
+  asc_add_scalar((vector_s32 &)zNext, (vector_s32 &)z, 1, mask);
+
+  rPre = src0;
+  rNext = src0;
+  ::vmula(rPre, zPre, y, mask, mode);
+  ::vmula(rNext, zNext, y, mask, mode);
+
+  asc_abs(r, r, mask);
+  asc_abs(rPre, rPre, mask);
+  asc_abs(rNext, rNext, mask);
+
+  vector_bool cmpMaskReg;
+  asc_lt(cmpMaskReg, r, rPre, mask);
+  asc_select(r, r, rPre, cmpMaskReg);
+  asc_select(z, z, zPre, cmpMaskReg);
+
+  asc_lt(cmpMaskReg, rNext, r, mask);
+  asc_select(z, zNext, z, cmpMaskReg);
+
+  vector_f32 dst;
+  asc_select(dst, tmpDst, z, infNanCmp);
+  return dst;
+}
+
+template <typename Mode>
+__simd_callee__ inline vector_f32
+vdiv_0ulp_ftz_true(vector_f32 &dst, vector_f32 src0, vector_f32 src1,
+                   vector_bool mask, Mode mode) {
+  (void)mode;
+  vector_f32 result = vdiv_0ulp_ftz_true(src0, src1, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Unary
+// ----------------------------------------------------------------------
+
+#define SIMD_INST_DEFINE_UNARY(Op, CApi)                                       \
+  template <typename SrcVec, typename Mode>                                    \
+  __simd_callee__ inline SrcVec Op(SrcVec src, vector_bool mask, Mode) {       \
+    SrcVec dst;                                                                \
+    CApi(dst, src, mask);                                                      \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename Mode>                                    \
+  __simd_callee__ inline SrcVec Op(SrcVec &dst, SrcVec src, vector_bool mask,  \
+                                   Mode) {                                     \
+    SrcVec result;                                                             \
+    CApi(result, src, mask);                                                   \
+    return merge_masked(dst, result, mask);                                    \
+  }
+
+SIMD_INST_DEFINE_UNARY(vln, asc_ln)
+SIMD_INST_DEFINE_UNARY(vsqrt, asc_sqrt)
+SIMD_INST_DEFINE_UNARY(vabs, asc_abs)
+SIMD_INST_DEFINE_UNARY(vneg, asc_neg)
+SIMD_INST_DEFINE_UNARY(vrelu, asc_relu)
+SIMD_INST_DEFINE_UNARY(vnot, asc_not)
+SIMD_INST_DEFINE_UNARY(vexp, asc_exp)
+
+#undef SIMD_INST_DEFINE_UNARY
+
+template <typename SrcVec, typename ScalarT>
+__simd_callee__ inline SrcVec vlrelu(SrcVec src, ScalarT alpha,
+                                     vector_bool mask) {
+  SrcVec dst;
+  asc_leakyrelu(dst, src, alpha, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vprelu(SrcVec src_0, SrcVec src_1,
+                                     vector_bool mask) {
+  SrcVec dst;
+  asc_prelu(dst, src_0, src_1, mask);
+  return dst;
+}
+
+// ============================================================================
+// SFU precision wrappers.  Naming convention: <op>_<N>ulp_ftz_<mode> maps 1:1
+// to the CANN PRECISION_<N>ULP_FTZ_<mode> algorithm tiers
+// (kernel_reg_compute_utils.h):
+//   vdiv_0ulp_ftz_true    = DivAlgo::PRECISION_0ULP_FTZ_TRUE (DivPrecisionImpl)
+//   vexp_1ulp_ftz_false   = ExpAlgo::PRECISION_1ULP_FTZ_FALSE  (ExpPrecision)
+//   vln_1ulp_ftz_false    = LnAlgo::PRECISION_1ULP_FTZ_FALSE
+//   vsqrt_0ulp_ftz_false  = SqrtAlgo::PRECISION_0ULP_FTZ_FALSE
+//   (SqrtFastInverseImpl)
+// FTZ_FALSE wrappers preserve subnormal inputs/outputs that the hardware SFU
+// flushes to zero. Selected per op via the `precision='ftz_false'`
+// kwarg (see codegen_ascend.cc). Structurally identical to the CANN 9.1.0
+// precision sub-paths (ExpPrecision / ln / SqrtPrecision scale-unscale);
+// these are full-vector costs applied to every lane, so keep the default off.
+// ============================================================================
+
+// vexp FTZ_FALSE: normal outputs pass through; outputs that would land in the
+// subnormal range are computed as (e^(x/2))^2 so the SFU input stays normal.
+// Self-consistent at x < -174.7: e^(x/2) itself is flushed to 0, squaring
+// yields 0, and the true e^x < 2^-252 correctly rounds to 0.
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vexp_1ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                  Mode mode) {
+  constexpr float kMaxSubnormal =
+      1.1754942e-38f; // largest subnormal (2^-126 - 2^-149)
+  SrcVec z, t, half;
+  vector_bool m;
+  asc_exp(z, src, mask);                    // SFU initial value
+  asc_le_scalar(m, z, kMaxSubnormal, mask); // output would be subnormal?
+  asc_mul_scalar(half, src, 0.5f, mask);
+  asc_exp(t, half, mask); // e^(x/2): stays in normal range
+  asc_mul(t, t, t, mask);
+  SrcVec dst;
+  asc_select(dst, t, z, m);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vexp_1ulp_ftz_false(SrcVec &dst, SrcVec src,
+                                                  vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vexp_1ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// vln FTZ_FALSE: positive subnormal inputs are scaled by 2^23 before VLN and
+// compensated by -ln(2^23) (the scaled value is exact: subnormal mantissa
+// shifted into the normal range). Other inputs keep hardware semantics
+// (0 -> -inf, negative -> NaN).
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vln_1ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                 Mode mode) {
+  // 1.1754944e-38f rounds to 2^-126 (smallest normal), so the
+  // `src < kMinNormal` test below is exactly the subnormal-input test.
+  constexpr float kMinNormal = 1.1754944e-38f;   // 2^-126, smallest normal
+  constexpr float kLn2p23 = 15.942385152878742f; // ln(2^23)
+  SrcVec z, t, scaled;
+  vector_bool sub, pos, m;
+  asc_ln(z, src, mask);                      // hardware path
+  asc_lt_scalar(sub, src, kMinNormal, mask); // subnormal magnitude
+  asc_gt_scalar(pos, src, 0.0f, mask);       // positive only
+  asc_and(m, sub, pos, mask);
+  asc_mul_scalar(scaled, src, 8388608.0f, mask); // 2^23
+  asc_ln(t, scaled, mask);
+  asc_add_scalar(t, t, -kLn2p23, mask);
+  SrcVec dst;
+  asc_select(dst, t, z, m);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vln_1ulp_ftz_false(SrcVec &dst, SrcVec src,
+                                                 vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vln_1ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// vsqrt FTZ_FALSE: replica of CANN 9.1.0 SqrtFastInverseImpl
+// (PRECISION_0ULP_FTZ_FALSE / FAST_INVERSE), chosen over the 1ULP_FTZ_FALSE
+// scale/unscale variant because the latter mis-rounds 0x007fffff to +0.
+// Inputs < 1 are scaled by 2^24 so the chain stays in the normal range,
+// then unscaled by 2^-12; a 1/sqrt initial value plus Newton and a second
+// residual correction gives correct rounding; +-0 and +inf pass through.
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vsqrt_0ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                   Mode mode) {
+  constexpr float kOne = 1.0f;
+  constexpr float kHalf = 0.5f;
+  constexpr float kScaleUp = 16777216.0f;     // 2^24
+  constexpr float kScaleDn = 0.000244140625f; // 2^-12
+  constexpr float kPosInf = __builtin_inff(); // true +infinity
+  SrcVec b, scaled, one, tmp, err, res, x;
+  vector_bool p, isZero, isInf, special;
+  asc_lt_scalar(p, src, kOne, mask); // scale inputs < 1 up
+  asc_mul_scalar(scaled, src, kScaleUp, mask);
+  asc_select(b, scaled, src, p);
+  asc_duplicate_scalar(one, kOne, mask);
+  asc_sqrt(tmp, b, mask);
+  asc_div(x, one, tmp, mask); // 1/sqrt(b) initial value
+  asc_mul_scalar(tmp, x, -kOne, mask);
+  asc_mul(err, x, b, mask);
+  ::vmula(one, err, tmp, mask, mode); // first Newton step
+  asc_mul_scalar(tmp, x, kHalf, mask);
+  ::vmula(x, one, tmp, mask, mode);
+  asc_mul(res, x, b, mask);
+  asc_mul_scalar(tmp, res, -kOne, mask);
+  err = b;
+  ::vmula(err, res, tmp, mask, mode); // second residual correction
+  asc_mul_scalar(tmp, x, kHalf, mask);
+  asc_madd(tmp, err, res, mask);
+  asc_mul_scalar(scaled, tmp, kScaleDn, mask);
+  asc_select(tmp, scaled, tmp, p);          // unscale only scaled inputs
+  asc_eq_scalar(isZero, src, 0.0f, mask);   // +-0 pass through
+  asc_eq_scalar(isInf, src, kPosInf, mask); // +inf pass through
+  asc_or(special, isZero, isInf, mask);
+  SrcVec dst;
+  asc_select(dst, src, tmp, special); // special ? src : tmp
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec
+vsqrt_0ulp_ftz_false(SrcVec &dst, SrcVec src, vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vsqrt_0ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Cross-lane reductions
+// ------------------------------------------------------
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcpadd(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_pair_reduce_sum(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline widen_vec_t<SrcVec> vcadd(SrcVec src, vector_bool mask,
+                                                 Mode mode) {
+  widen_vec_t<SrcVec> dst;
+  asc_reduce_sum(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline widen_vec_t<SrcVec>
+vcadd(widen_vec_t<SrcVec> &dst, SrcVec src, vector_bool mask, Mode mode) {
+  (void)mode;
+  using DstVec = widen_vec_t<SrcVec>;
+  DstVec result;
+  asc_reduce_sum(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<DstVec>(PAT_VL1));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmax(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_max(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmax(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Mode mode) {
+  (void)mode;
+  SrcVec result;
+  asc_reduce_max(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<SrcVec>(PAT_VL2));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmin(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_min(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmin(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Mode mode) {
+  (void)mode;
+  SrcVec result;
+  asc_reduce_min(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<SrcVec>(PAT_VL2));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgadd(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_sum_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgmax(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_max_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgmin(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_min_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vsqz(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_squeeze(dst, src, mask);
+  return dst;
+}
+
+// vusqz: per-lane exclusive prefix count of mask; merge-mode needs pre-zeroed
+// Vd via vdup (a `{}` init lowers to a BUILD_VECTOR the backend rejects).
+template <typename T> __simd_callee__ inline vec_t<T> vusqz(vector_bool mask) {
+  vec_t<T> dst;
+  asc_duplicate_scalar(dst, static_cast<T>(0), mask);
+  asc_unsqueeze(dst, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool update_mask_b8(uint32_t value) {
+  return asc_update_mask_b8(value);
+}
+
+__simd_callee__ inline vector_bool update_mask_b16(uint32_t value) {
+  return asc_update_mask_b16(value);
+}
+
+__simd_callee__ inline vector_bool update_mask_b32(uint32_t value) {
+  return asc_update_mask_b32(value);
+}
+
+template <typename Part>
+__simd_callee__ inline vector_bool ppack(vector_bool src, Part part) {
+  vector_bool dst;
+  if constexpr (part == HIGHER) {
+    asc_pack_to_high(dst, src);
+  } else {
+    asc_pack_to_low(dst, src);
+  }
+  return dst;
+}
+
+template <typename Part>
+__simd_callee__ inline vector_bool punpack(vector_bool src, Part part) {
+  vector_bool dst;
+  if constexpr (part == HIGHER) {
+    asc_unpack_upper(dst, src);
+  } else {
+    asc_unpack_lower(dst, src);
+  }
+  return dst;
+}
+
+#define TL_SIMD_PINTLV_IMPL(WIDTH)                                             \
+  __simd_callee__ inline vec_pair<vector_bool> pintlv_##WIDTH(                 \
+      vector_bool src_0, vector_bool src_1) {                                  \
+    vec_pair<vector_bool> dst;                                                 \
+    asc_intlv_##WIDTH(dst.v0, dst.v1, src_0, src_1);                           \
+    return dst;                                                                \
+  }                                                                            \
+  __simd_callee__ inline vec_pair<vector_bool> pdintlv_##WIDTH(                \
+      vector_bool src_0, vector_bool src_1) {                                  \
+    vec_pair<vector_bool> dst;                                                 \
+    asc_deintlv_##WIDTH(dst.v0, dst.v1, src_0, src_1);                         \
+    return dst;                                                                \
+  }
+
+TL_SIMD_PINTLV_IMPL(b8)
+TL_SIMD_PINTLV_IMPL(b16)
+TL_SIMD_PINTLV_IMPL(b32)
+#undef TL_SIMD_PINTLV_IMPL
+
+template <typename Bin>
+__simd_callee__ inline void dhistv2(vector_u16 *dst, vector_u8 src,
+                                    vector_bool mask, Bin bin) {
+  if constexpr (bin == Bin_N0) {
+    asc_frequency_histogram_bin0(*dst, src, mask);
+  } else {
+    asc_frequency_histogram_bin1(*dst, src, mask);
+  }
+}
+
+template <typename Bin>
+__simd_callee__ inline void chistv2(vector_u16 *dst, vector_u8 src,
+                                    vector_bool mask, Bin bin) {
+  if constexpr (bin == Bin_N0) {
+    asc_cumulative_histogram_bin0(*dst, src, mask);
+  } else {
+    asc_cumulative_histogram_bin1(*dst, src, mask);
+  }
+}
+
+// -- Index ramp / compare
+// ------------------------------------------------------------
+
+// index ramp: T = int32_t / float / ...; returns dst[lane] = index (+/-) lane
+template <typename T, typename Order>
+__simd_callee__ inline vec_t<T> vci(T index, Order order) {
+  vec_t<T> dst;
+  if constexpr (order == INC_ORDER) {
+    asc_arange(dst, index);
+  } else {
+    asc_arange_descend(dst, index);
+  }
+  return dst;
+}
+
+#define SIMD_INST_DEFINE_COMPARE(OP)                                           \
+  template <typename SrcVec>                                                   \
+  __simd_callee__ inline vector_bool vcmp_##OP(SrcVec src_0, SrcVec src_1,     \
+                                               vector_bool mask) {             \
+    vector_bool dst;                                                           \
+    asc_##OP(dst, src_0, src_1, mask);                                         \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename ScalarT>                                 \
+  __simd_callee__ inline vector_bool vcmps_##OP(SrcVec src, ScalarT scalar,    \
+                                                vector_bool mask) {            \
+    vector_bool dst;                                                           \
+    asc_##OP##_scalar(dst, src, scalar, mask);                                 \
+    return dst;                                                                \
+  }
+SIMD_INST_DEFINE_COMPARE(eq)
+SIMD_INST_DEFINE_COMPARE(ne)
+SIMD_INST_DEFINE_COMPARE(gt)
+SIMD_INST_DEFINE_COMPARE(ge)
+SIMD_INST_DEFINE_COMPARE(lt)
+SIMD_INST_DEFINE_COMPARE(le)
+#undef SIMD_INST_DEFINE_COMPARE
+
+// -- Broadcast
+// ------------------------------------------------------------------
+
+// scalar broadcast: T = float / half / int32_t / ...
+template <typename T, typename Mode>
+__simd_callee__ inline vec_t<T> vdup(T src, vector_bool mask, Mode mode) {
+  vec_t<T> dst;
+  asc_duplicate_scalar(dst, src, mask);
+  return dst;
+}
+
+template <typename T, typename Mode>
+__simd_callee__ inline vec_t<T> vdup(vec_t<T> &dst, T src, vector_bool mask,
+                                     Mode mode) {
+  (void)mode;
+  vec_t<T> result;
+  asc_duplicate_scalar(result, src, mask);
+  return merge_masked(dst, result, mask);
+}
+
+template <typename SrcVec, typename Pos, typename Mode>
+__simd_callee__ inline SrcVec vdupv(SrcVec src, vector_bool mask, Pos pos,
+                                    Mode mode) {
+  SrcVec dst;
+  if constexpr (pos == POS_LOWEST) {
+    asc_duplicate(dst, src, mask);
+  } else {
+    asc_duplicate_highest(dst, src, mask);
+  }
+  return dst;
+}
+
+template <typename SrcVec, typename Pos, typename Mode>
+__simd_callee__ inline SrcVec vdupv(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Pos pos, Mode mode) {
+  (void)mode;
+  SrcVec result = vdupv(src, mask, pos, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Select
+// ---------------------------------------------------------------------
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vsel(SrcVec src_0, SrcVec src_1,
+                                   vector_bool mask) {
+  SrcVec dst;
+  asc_select(dst, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename IdxVec>
+__simd_callee__ inline SrcVec vselr(SrcVec src, IdxVec idx) {
+  SrcVec dst;
+  asc_gather(dst, src, idx);
+  return dst;
+}
+
+// -- Exponential difference
+// -----------------------------------------------------
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vexpdif(SrcVec src_0, SrcVec src_1,
+                                      vector_bool mask) {
+  SrcVec dst;
+  asc_exp_sub(dst, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename U, typename SrcVec, typename Part>
+__simd_callee__ inline vec_t<U> vpack(SrcVec src, Part part) {
+  vec_t<U> dst;
+  if constexpr (part == HIGHER) {
+    asc_pack_to_high(dst, src);
+  } else {
+    asc_pack_to_low(dst, src);
+  }
+  return dst;
+}
+
+template <typename SrcVec, typename Part>
+__simd_callee__ inline widen_vec_t<SrcVec> vunpack(SrcVec src, Part part) {
+  widen_vec_t<SrcVec> dst;
+  if constexpr (part == HIGHER) {
+    asc_unpack_upper(dst, src);
+  } else {
+    asc_unpack_lower(dst, src);
+  }
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline void vsstb(vec_t<T> src, __ubuf__ T *base,
+                                  int32_t stride, vector_bool mask) {
+  asc_storealign(base, src, static_cast<uint16_t>(stride >> 16),
+                 static_cast<uint16_t>(stride), mask);
+}
+
+template <typename T, typename Post>
+__simd_callee__ inline __ubuf__ T *vsstb(vec_t<T> src, __ubuf__ T *base,
+                                         int32_t stride, vector_bool mask,
+                                         Post post) {
+  asc_storealign_postupdate(base, src, static_cast<uint16_t>(stride >> 16),
+                            static_cast<uint16_t>(stride), mask);
+  return base;
+}
+
+// Register stores. One entry per asc_storealign* distribution; the element
+// width (B8/B16/B32) is carried by T, so the width-suffixed dist names
+// collapse onto one function per family. Mirrors the vlds_* / plds_* split.
+template <typename T>
+__simd_callee__ inline void vsts_norm(vec_t<T> data, __ubuf__ T *base,
+                                      int32_t offset, vector_bool mask) {
+  asc_storealign(base, data, offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_1st(vec_t<T> data, __ubuf__ T *base,
+                                     int32_t offset, vector_bool mask) {
+  asc_storealign_1st(base, data, offset);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_b16(vec_t<T> data, __ubuf__ T *base,
+                                          int32_t offset, vector_bool mask) {
+  asc_storealign_pack((__ubuf__ uint16_t *)base,
+                      reinterpret_cast<vector_uint16_t &>(data), offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_b32(vec_t<T> data, __ubuf__ T *base,
+                                          int32_t offset, vector_bool mask) {
+  asc_storealign_pack((__ubuf__ uint32_t *)base,
+                      reinterpret_cast<vector_uint32_t &>(data), offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_quarter(vec_t<T> data, __ubuf__ T *base,
+                                              int32_t offset,
+                                              vector_bool mask) {
+  if constexpr (std::is_same<T, int32_t>::value ||
+                std::is_same<T, uint32_t>::value ||
+                std::is_same<T, float>::value) {
+    asc_storealign_pack_quarter(base, data, offset, mask);
+  } else if constexpr (std::is_same<T, float8_e4m3_t>::value ||
+                       std::is_same<T, float8_e5m2_t>::value ||
+                       std::is_same<T, float4_e2m1x2_t>::value ||
+                       std::is_same<T, float4_e1m2x2_t>::value ||
+                       std::is_same<T, uint8_t>::value ||
+                       std::is_same<T, int8_t>::value) {
+    asc_storealign_pack_quarter((__ubuf__ uint32_t *)base, (vector_u32 &)data,
+                                offset, mask);
+  }
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_intlv(vec_t<T> data, __ubuf__ T *base,
+                                       int32_t offset, vector_bool mask) {
+  asc_storealign_intlv(base, data, offset, mask);
+}
+
+template <typename T> __simd_callee__ inline void mem_bar(T mem_type) {
+  ::asc_mem_bar(mem_type);
+}
+
+template <typename T>
+__simd_callee__ inline void vst_x2(vec_t<T> src0, vec_t<T> src1,
+                                   __ubuf__ T *base) {
+  if constexpr (std::is_same<T, float>::value) {
+    asc_storealign_intlv(reinterpret_cast<__ubuf__ uint32_t *>(base),
+                         reinterpret_cast<vector_u32 &>(src0),
+                         reinterpret_cast<vector_u32 &>(src1));
+  } else {
+    asc_storealign_intlv(base, src0, src1);
+  }
+}
+
+} // namespace cce_simd
+
 __simd_vf__ inline void mhc_sinkhorn_bwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t x_ub_version_counter_1) {
   vector_f32 x0_1;
   vector_f32 x1_1;
@@ -9,208 +1071,208 @@ __simd_vf__ inline void mhc_sinkhorn_bwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* 
   vector_f32 g0;
   vector_f32 g1;
   vector_bool mask_full = asc_create_mask_b32(PAT_ALL);
-  auto idx = simd_inst::vci<int32_t>(0, INC_ORDER);
-  auto const_7 = simd_inst::vdup<int32_t>(7, mask_full, MODE_ZEROING);
-  auto mod8 = simd_inst::vand(idx, const_7, mask_full, MODE_ZEROING);
-  auto mask_lo = simd_inst::vcmps_lt(mod8, 4, mask_full);
-  auto mask_hi = simd_inst::vcmps_ge(mod8, 4, mask_full);
-  auto const_15 = simd_inst::vdup<int32_t>(15, mask_full, MODE_ZEROING);
-  auto token2 = simd_inst::vshls(simd_inst::vshrs(idx, 4, mask_full, MODE_ZEROING), 1, mask_full, MODE_ZEROING);
-  auto local = simd_inst::vand(idx, const_15, mask_full, MODE_ZEROING);
-  auto local_div8 = simd_inst::vshrs(local, 3, mask_full, MODE_ZEROING);
-  auto bcast_idx2 = simd_inst::vadd(token2, local_div8, mask_full, MODE_ZEROING);
-  auto token_base_tidx = simd_inst::vshls(simd_inst::vshrs(idx, 4, mask_full, MODE_ZEROING), 4, mask_full, MODE_ZEROING);
-  auto col = simd_inst::vand(idx, simd_inst::vdup<int32_t>(3, mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-  auto col4 = simd_inst::vshls(col, 2, mask_full, MODE_ZEROING);
-  auto t_idx = simd_inst::vadd(simd_inst::vadd(token_base_tidx, col4, mask_full, MODE_ZEROING), simd_inst::vshrs(local, 2, mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-  auto x0_0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2432)])), 0);
-  auto x1_0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2496)])), 0);
-      vector_f32 v_ = simd_inst::vcgmax(x0_0, mask_lo, MODE_ZEROING);
-    vector_u32 v__1 = simd_inst::vselr((*(vector_u32 *)(&(v_))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__2 = simd_inst::vcgmax(x0_0, mask_hi, MODE_ZEROING);
-    vector_u32 v__3 = simd_inst::vselr((*(vector_u32 *)(&(v__2))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rmax0_b = simd_inst::vsel((*(vector_f32 *)(&(v__1))), (*(vector_f32 *)(&(v__3))), mask_lo);
-      vector_f32 v__4 = simd_inst::vcgmax(x1_0, mask_lo, MODE_ZEROING);
-    vector_u32 v__5 = simd_inst::vselr((*(vector_u32 *)(&(v__4))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__6 = simd_inst::vcgmax(x1_0, mask_hi, MODE_ZEROING);
-    vector_u32 v__7 = simd_inst::vselr((*(vector_u32 *)(&(v__6))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rmax1_b = simd_inst::vsel((*(vector_f32 *)(&(v__5))), (*(vector_f32 *)(&(v__7))), mask_lo);
-  x0_1 = simd_inst::vexpdif(x0_0, rmax0_b, mask_full);
-  x1_1 = simd_inst::vexpdif(x1_0, rmax1_b, mask_full);
-      vector_f32 v__8 = simd_inst::vcgadd(x0_1, mask_lo, MODE_ZEROING);
-    vector_u32 v__9 = simd_inst::vselr((*(vector_u32 *)(&(v__8))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__10 = simd_inst::vcgadd(x0_1, mask_hi, MODE_ZEROING);
-    vector_u32 v__11 = simd_inst::vselr((*(vector_u32 *)(&(v__10))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rsum0_b = simd_inst::vsel((*(vector_f32 *)(&(v__9))), (*(vector_f32 *)(&(v__11))), mask_lo);
-      vector_f32 v__12 = simd_inst::vcgadd(x1_1, mask_lo, MODE_ZEROING);
-    vector_u32 v__13 = simd_inst::vselr((*(vector_u32 *)(&(v__12))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__14 = simd_inst::vcgadd(x1_1, mask_hi, MODE_ZEROING);
-    vector_u32 v__15 = simd_inst::vselr((*(vector_u32 *)(&(v__14))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rsum1_b = simd_inst::vsel((*(vector_f32 *)(&(v__13))), (*(vector_f32 *)(&(v__15))), mask_lo);
-  auto x0_2 = simd_inst::vdiv_0ulp_ftz_true(x0_1, rsum0_b, mask_full, MODE_ZEROING);
-  auto x1_2 = simd_inst::vdiv_0ulp_ftz_true(x1_1, rsum1_b, mask_full, MODE_ZEROING);
-  auto x0_3 = simd_inst::vadds(x0_2, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING);
-  auto x1_3 = simd_inst::vadds(x1_2, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING);
-  simd_inst::vsts_norm(x0_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0, mask_full);
-  simd_inst::vsts_norm(x1_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0, mask_full);
-  simd_inst::vsts_norm(x0_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[128])), 0, mask_full);
-  simd_inst::vsts_norm(x1_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[192])), 0, mask_full);
-    vector_u32 v__16 = simd_inst::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
+  auto idx = cce_simd::vci<int32_t>(0, INC_ORDER);
+  auto const_7 = cce_simd::vdup<int32_t>(7, mask_full, MODE_ZEROING);
+  auto mod8 = cce_simd::vand(idx, const_7, mask_full, MODE_ZEROING);
+  auto mask_lo = cce_simd::vcmps_lt(mod8, 4, mask_full);
+  auto mask_hi = cce_simd::vcmps_ge(mod8, 4, mask_full);
+  auto const_15 = cce_simd::vdup<int32_t>(15, mask_full, MODE_ZEROING);
+  auto token2 = cce_simd::vshls(cce_simd::vshrs(idx, 4, mask_full, MODE_ZEROING), 1, mask_full, MODE_ZEROING);
+  auto local = cce_simd::vand(idx, const_15, mask_full, MODE_ZEROING);
+  auto local_div8 = cce_simd::vshrs(local, 3, mask_full, MODE_ZEROING);
+  auto bcast_idx2 = cce_simd::vadd(token2, local_div8, mask_full, MODE_ZEROING);
+  auto token_base_tidx = cce_simd::vshls(cce_simd::vshrs(idx, 4, mask_full, MODE_ZEROING), 4, mask_full, MODE_ZEROING);
+  auto col = cce_simd::vand(idx, cce_simd::vdup<int32_t>(3, mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+  auto col4 = cce_simd::vshls(col, 2, mask_full, MODE_ZEROING);
+  auto t_idx = cce_simd::vadd(cce_simd::vadd(token_base_tidx, col4, mask_full, MODE_ZEROING), cce_simd::vshrs(local, 2, mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+  auto x0_0 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2432)])), 0);
+  auto x1_0 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2496)])), 0);
+      vector_f32 v_ = cce_simd::vcgmax(x0_0, mask_lo, MODE_ZEROING);
+    vector_u32 v__1 = cce_simd::vselr((*(vector_u32 *)(&(v_))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__2 = cce_simd::vcgmax(x0_0, mask_hi, MODE_ZEROING);
+    vector_u32 v__3 = cce_simd::vselr((*(vector_u32 *)(&(v__2))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rmax0_b = cce_simd::vsel((*(vector_f32 *)(&(v__1))), (*(vector_f32 *)(&(v__3))), mask_lo);
+      vector_f32 v__4 = cce_simd::vcgmax(x1_0, mask_lo, MODE_ZEROING);
+    vector_u32 v__5 = cce_simd::vselr((*(vector_u32 *)(&(v__4))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__6 = cce_simd::vcgmax(x1_0, mask_hi, MODE_ZEROING);
+    vector_u32 v__7 = cce_simd::vselr((*(vector_u32 *)(&(v__6))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rmax1_b = cce_simd::vsel((*(vector_f32 *)(&(v__5))), (*(vector_f32 *)(&(v__7))), mask_lo);
+  x0_1 = cce_simd::vexpdif(x0_0, rmax0_b, mask_full);
+  x1_1 = cce_simd::vexpdif(x1_0, rmax1_b, mask_full);
+      vector_f32 v__8 = cce_simd::vcgadd(x0_1, mask_lo, MODE_ZEROING);
+    vector_u32 v__9 = cce_simd::vselr((*(vector_u32 *)(&(v__8))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__10 = cce_simd::vcgadd(x0_1, mask_hi, MODE_ZEROING);
+    vector_u32 v__11 = cce_simd::vselr((*(vector_u32 *)(&(v__10))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rsum0_b = cce_simd::vsel((*(vector_f32 *)(&(v__9))), (*(vector_f32 *)(&(v__11))), mask_lo);
+      vector_f32 v__12 = cce_simd::vcgadd(x1_1, mask_lo, MODE_ZEROING);
+    vector_u32 v__13 = cce_simd::vselr((*(vector_u32 *)(&(v__12))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__14 = cce_simd::vcgadd(x1_1, mask_hi, MODE_ZEROING);
+    vector_u32 v__15 = cce_simd::vselr((*(vector_u32 *)(&(v__14))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rsum1_b = cce_simd::vsel((*(vector_f32 *)(&(v__13))), (*(vector_f32 *)(&(v__15))), mask_lo);
+  auto x0_2 = cce_simd::vdiv_0ulp_ftz_true(x0_1, rsum0_b, mask_full, MODE_ZEROING);
+  auto x1_2 = cce_simd::vdiv_0ulp_ftz_true(x1_1, rsum1_b, mask_full, MODE_ZEROING);
+  auto x0_3 = cce_simd::vadds(x0_2, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING);
+  auto x1_3 = cce_simd::vadds(x1_2, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING);
+  cce_simd::vsts_norm(x0_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0, mask_full);
+  cce_simd::vsts_norm(x1_2, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0, mask_full);
+  cce_simd::vsts_norm(x0_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[128])), 0, mask_full);
+  cce_simd::vsts_norm(x1_3, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[192])), 0, mask_full);
+    vector_u32 v__16 = cce_simd::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
   auto tr0_0 = (*(vector_f32 *)(&(v__16)));
-        vector_u32 v__17 = simd_inst::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
-      vector_f32 v__18 = simd_inst::vcgadd((*(vector_f32 *)(&(v__17))), mask_lo, MODE_ZEROING);
-    vector_u32 v__19 = simd_inst::vselr((*(vector_u32 *)(&(v__18))), (*(vector_u32 *)(&(bcast_idx2))));
-        vector_u32 v__20 = simd_inst::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
-      vector_f32 v__21 = simd_inst::vcgadd((*(vector_f32 *)(&(v__20))), mask_hi, MODE_ZEROING);
-    vector_u32 v__22 = simd_inst::vselr((*(vector_u32 *)(&(v__21))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto csum0_b = simd_inst::vsel((*(vector_f32 *)(&(v__19))), (*(vector_f32 *)(&(v__22))), mask_lo);
-    vector_u32 v__23 = simd_inst::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
+        vector_u32 v__17 = cce_simd::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
+      vector_f32 v__18 = cce_simd::vcgadd((*(vector_f32 *)(&(v__17))), mask_lo, MODE_ZEROING);
+    vector_u32 v__19 = cce_simd::vselr((*(vector_u32 *)(&(v__18))), (*(vector_u32 *)(&(bcast_idx2))));
+        vector_u32 v__20 = cce_simd::vselr((*(vector_u32 *)(&(x0_3))), (*(vector_u32 *)(&(t_idx))));
+      vector_f32 v__21 = cce_simd::vcgadd((*(vector_f32 *)(&(v__20))), mask_hi, MODE_ZEROING);
+    vector_u32 v__22 = cce_simd::vselr((*(vector_u32 *)(&(v__21))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto csum0_b = cce_simd::vsel((*(vector_f32 *)(&(v__19))), (*(vector_f32 *)(&(v__22))), mask_lo);
+    vector_u32 v__23 = cce_simd::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
   auto tr1_0 = (*(vector_f32 *)(&(v__23)));
-        vector_u32 v__24 = simd_inst::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
-      vector_f32 v__25 = simd_inst::vcgadd((*(vector_f32 *)(&(v__24))), mask_lo, MODE_ZEROING);
-    vector_u32 v__26 = simd_inst::vselr((*(vector_u32 *)(&(v__25))), (*(vector_u32 *)(&(bcast_idx2))));
-        vector_u32 v__27 = simd_inst::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
-      vector_f32 v__28 = simd_inst::vcgadd((*(vector_f32 *)(&(v__27))), mask_hi, MODE_ZEROING);
-    vector_u32 v__29 = simd_inst::vselr((*(vector_u32 *)(&(v__28))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto csum1_b = simd_inst::vsel((*(vector_f32 *)(&(v__26))), (*(vector_f32 *)(&(v__29))), mask_lo);
-    vector_u32 v__30 = simd_inst::vselr((*(vector_u32 *)(&(csum0_b))), (*(vector_u32 *)(&(t_idx))));
+        vector_u32 v__24 = cce_simd::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
+      vector_f32 v__25 = cce_simd::vcgadd((*(vector_f32 *)(&(v__24))), mask_lo, MODE_ZEROING);
+    vector_u32 v__26 = cce_simd::vselr((*(vector_u32 *)(&(v__25))), (*(vector_u32 *)(&(bcast_idx2))));
+        vector_u32 v__27 = cce_simd::vselr((*(vector_u32 *)(&(x1_3))), (*(vector_u32 *)(&(t_idx))));
+      vector_f32 v__28 = cce_simd::vcgadd((*(vector_f32 *)(&(v__27))), mask_hi, MODE_ZEROING);
+    vector_u32 v__29 = cce_simd::vselr((*(vector_u32 *)(&(v__28))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto csum1_b = cce_simd::vsel((*(vector_f32 *)(&(v__26))), (*(vector_f32 *)(&(v__29))), mask_lo);
+    vector_u32 v__30 = cce_simd::vselr((*(vector_u32 *)(&(csum0_b))), (*(vector_u32 *)(&(t_idx))));
   auto csum0_b_t = (*(vector_f32 *)(&(v__30)));
-    vector_u32 v__31 = simd_inst::vselr((*(vector_u32 *)(&(csum1_b))), (*(vector_u32 *)(&(t_idx))));
+    vector_u32 v__31 = cce_simd::vselr((*(vector_u32 *)(&(csum1_b))), (*(vector_u32 *)(&(t_idx))));
   auto csum1_b_t = (*(vector_f32 *)(&(v__31)));
-  simd_inst::vsts_norm(csum0_b_t, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1152])), 0, mask_full);
-  simd_inst::vsts_norm(csum1_b_t, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1216])), 0, mask_full);
-  auto tr0_1 = simd_inst::vdiv_0ulp_ftz_true(tr0_0, simd_inst::vadds(csum0_b, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-  auto tr1_1 = simd_inst::vdiv_0ulp_ftz_true(tr1_0, simd_inst::vadds(csum1_b, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-    vector_u32 v__32 = simd_inst::vselr((*(vector_u32 *)(&(tr0_1))), (*(vector_u32 *)(&(t_idx))));
+  cce_simd::vsts_norm(csum0_b_t, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1152])), 0, mask_full);
+  cce_simd::vsts_norm(csum1_b_t, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[1216])), 0, mask_full);
+  auto tr0_1 = cce_simd::vdiv_0ulp_ftz_true(tr0_0, cce_simd::vadds(csum0_b, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+  auto tr1_1 = cce_simd::vdiv_0ulp_ftz_true(tr1_0, cce_simd::vadds(csum1_b, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+    vector_u32 v__32 = cce_simd::vselr((*(vector_u32 *)(&(tr0_1))), (*(vector_u32 *)(&(t_idx))));
   auto x0_4 = (*(vector_f32 *)(&(v__32)));
-    vector_u32 v__33 = simd_inst::vselr((*(vector_u32 *)(&(tr1_1))), (*(vector_u32 *)(&(t_idx))));
+    vector_u32 v__33 = cce_simd::vselr((*(vector_u32 *)(&(tr1_1))), (*(vector_u32 *)(&(t_idx))));
   auto x1_4 = (*(vector_f32 *)(&(v__33)));
   cur0 = x0_4;
   cur1 = x1_4;
   for (int32_t step = 0; step < 3; ++step) {
-        vector_f32 v__34 = simd_inst::vcgadd(cur0, mask_lo, MODE_ZEROING);
-      vector_u32 v__35 = simd_inst::vselr((*(vector_u32 *)(&(v__34))), (*(vector_u32 *)(&(bcast_idx2))));
-        vector_f32 v__36 = simd_inst::vcgadd(cur0, mask_hi, MODE_ZEROING);
-      vector_u32 v__37 = simd_inst::vselr((*(vector_u32 *)(&(v__36))), (*(vector_u32 *)(&(bcast_idx2))));
-    auto rsum0_b_1 = simd_inst::vsel((*(vector_f32 *)(&(v__35))), (*(vector_f32 *)(&(v__37))), mask_lo);
-        vector_f32 v__38 = simd_inst::vcgadd(cur1, mask_lo, MODE_ZEROING);
-      vector_u32 v__39 = simd_inst::vselr((*(vector_u32 *)(&(v__38))), (*(vector_u32 *)(&(bcast_idx2))));
-        vector_f32 v__40 = simd_inst::vcgadd(cur1, mask_hi, MODE_ZEROING);
-      vector_u32 v__41 = simd_inst::vselr((*(vector_u32 *)(&(v__40))), (*(vector_u32 *)(&(bcast_idx2))));
-    auto rsum1_b_1 = simd_inst::vsel((*(vector_f32 *)(&(v__39))), (*(vector_f32 *)(&(v__41))), mask_lo);
-    simd_inst::vsts_norm(rsum0_b_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1280)])), 0, mask_full);
-    simd_inst::vsts_norm(rsum1_b_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1344)])), 0, mask_full);
-    simd_inst::vsts_norm(cur0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 256)])), 0, mask_full);
-    simd_inst::vsts_norm(cur1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 320)])), 0, mask_full);
-    cur0 = simd_inst::vdiv_0ulp_ftz_true(cur0, simd_inst::vadds(rsum0_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-    cur1 = simd_inst::vdiv_0ulp_ftz_true(cur1, simd_inst::vadds(rsum1_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      vector_u32 v__42 = simd_inst::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
+        vector_f32 v__34 = cce_simd::vcgadd(cur0, mask_lo, MODE_ZEROING);
+      vector_u32 v__35 = cce_simd::vselr((*(vector_u32 *)(&(v__34))), (*(vector_u32 *)(&(bcast_idx2))));
+        vector_f32 v__36 = cce_simd::vcgadd(cur0, mask_hi, MODE_ZEROING);
+      vector_u32 v__37 = cce_simd::vselr((*(vector_u32 *)(&(v__36))), (*(vector_u32 *)(&(bcast_idx2))));
+    auto rsum0_b_1 = cce_simd::vsel((*(vector_f32 *)(&(v__35))), (*(vector_f32 *)(&(v__37))), mask_lo);
+        vector_f32 v__38 = cce_simd::vcgadd(cur1, mask_lo, MODE_ZEROING);
+      vector_u32 v__39 = cce_simd::vselr((*(vector_u32 *)(&(v__38))), (*(vector_u32 *)(&(bcast_idx2))));
+        vector_f32 v__40 = cce_simd::vcgadd(cur1, mask_hi, MODE_ZEROING);
+      vector_u32 v__41 = cce_simd::vselr((*(vector_u32 *)(&(v__40))), (*(vector_u32 *)(&(bcast_idx2))));
+    auto rsum1_b_1 = cce_simd::vsel((*(vector_f32 *)(&(v__39))), (*(vector_f32 *)(&(v__41))), mask_lo);
+    cce_simd::vsts_norm(rsum0_b_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1280)])), 0, mask_full);
+    cce_simd::vsts_norm(rsum1_b_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1344)])), 0, mask_full);
+    cce_simd::vsts_norm(cur0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 256)])), 0, mask_full);
+    cce_simd::vsts_norm(cur1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 320)])), 0, mask_full);
+    cur0 = cce_simd::vdiv_0ulp_ftz_true(cur0, cce_simd::vadds(rsum0_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+    cur1 = cce_simd::vdiv_0ulp_ftz_true(cur1, cce_simd::vadds(rsum1_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      vector_u32 v__42 = cce_simd::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
     auto tr0 = (*(vector_f32 *)(&(v__42)));
-          vector_u32 v__43 = simd_inst::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
-        vector_f32 v__44 = simd_inst::vcgadd((*(vector_f32 *)(&(v__43))), mask_lo, MODE_ZEROING);
-      vector_u32 v__45 = simd_inst::vselr((*(vector_u32 *)(&(v__44))), (*(vector_u32 *)(&(bcast_idx2))));
-          vector_u32 v__46 = simd_inst::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
-        vector_f32 v__47 = simd_inst::vcgadd((*(vector_f32 *)(&(v__46))), mask_hi, MODE_ZEROING);
-      vector_u32 v__48 = simd_inst::vselr((*(vector_u32 *)(&(v__47))), (*(vector_u32 *)(&(bcast_idx2))));
-    auto csum0_b_1 = simd_inst::vsel((*(vector_f32 *)(&(v__45))), (*(vector_f32 *)(&(v__48))), mask_lo);
-      vector_u32 v__49 = simd_inst::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
+          vector_u32 v__43 = cce_simd::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
+        vector_f32 v__44 = cce_simd::vcgadd((*(vector_f32 *)(&(v__43))), mask_lo, MODE_ZEROING);
+      vector_u32 v__45 = cce_simd::vselr((*(vector_u32 *)(&(v__44))), (*(vector_u32 *)(&(bcast_idx2))));
+          vector_u32 v__46 = cce_simd::vselr((*(vector_u32 *)(&(cur0))), (*(vector_u32 *)(&(t_idx))));
+        vector_f32 v__47 = cce_simd::vcgadd((*(vector_f32 *)(&(v__46))), mask_hi, MODE_ZEROING);
+      vector_u32 v__48 = cce_simd::vselr((*(vector_u32 *)(&(v__47))), (*(vector_u32 *)(&(bcast_idx2))));
+    auto csum0_b_1 = cce_simd::vsel((*(vector_f32 *)(&(v__45))), (*(vector_f32 *)(&(v__48))), mask_lo);
+      vector_u32 v__49 = cce_simd::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
     auto tr1 = (*(vector_f32 *)(&(v__49)));
-          vector_u32 v__50 = simd_inst::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
-        vector_f32 v__51 = simd_inst::vcgadd((*(vector_f32 *)(&(v__50))), mask_lo, MODE_ZEROING);
-      vector_u32 v__52 = simd_inst::vselr((*(vector_u32 *)(&(v__51))), (*(vector_u32 *)(&(bcast_idx2))));
-          vector_u32 v__53 = simd_inst::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
-        vector_f32 v__54 = simd_inst::vcgadd((*(vector_f32 *)(&(v__53))), mask_hi, MODE_ZEROING);
-      vector_u32 v__55 = simd_inst::vselr((*(vector_u32 *)(&(v__54))), (*(vector_u32 *)(&(bcast_idx2))));
-    auto csum1_b_1 = simd_inst::vsel((*(vector_f32 *)(&(v__52))), (*(vector_f32 *)(&(v__55))), mask_lo);
-      vector_u32 v__56 = simd_inst::vselr((*(vector_u32 *)(&(csum0_b_1))), (*(vector_u32 *)(&(t_idx))));
+          vector_u32 v__50 = cce_simd::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
+        vector_f32 v__51 = cce_simd::vcgadd((*(vector_f32 *)(&(v__50))), mask_lo, MODE_ZEROING);
+      vector_u32 v__52 = cce_simd::vselr((*(vector_u32 *)(&(v__51))), (*(vector_u32 *)(&(bcast_idx2))));
+          vector_u32 v__53 = cce_simd::vselr((*(vector_u32 *)(&(cur1))), (*(vector_u32 *)(&(t_idx))));
+        vector_f32 v__54 = cce_simd::vcgadd((*(vector_f32 *)(&(v__53))), mask_hi, MODE_ZEROING);
+      vector_u32 v__55 = cce_simd::vselr((*(vector_u32 *)(&(v__54))), (*(vector_u32 *)(&(bcast_idx2))));
+    auto csum1_b_1 = cce_simd::vsel((*(vector_f32 *)(&(v__52))), (*(vector_f32 *)(&(v__55))), mask_lo);
+      vector_u32 v__56 = cce_simd::vselr((*(vector_u32 *)(&(csum0_b_1))), (*(vector_u32 *)(&(t_idx))));
     auto csum0_b_t_1 = (*(vector_f32 *)(&(v__56)));
-      vector_u32 v__57 = simd_inst::vselr((*(vector_u32 *)(&(csum1_b_1))), (*(vector_u32 *)(&(t_idx))));
+      vector_u32 v__57 = cce_simd::vselr((*(vector_u32 *)(&(csum1_b_1))), (*(vector_u32 *)(&(t_idx))));
     auto csum1_b_t_1 = (*(vector_f32 *)(&(v__57)));
-    simd_inst::vsts_norm(csum0_b_t_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1408)])), 0, mask_full);
-    simd_inst::vsts_norm(csum1_b_t_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1472)])), 0, mask_full);
-    simd_inst::vsts_norm(cur0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 384)])), 0, mask_full);
-    simd_inst::vsts_norm(cur1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 448)])), 0, mask_full);
-    auto tr0_2 = simd_inst::vdiv_0ulp_ftz_true(tr0, simd_inst::vadds(csum0_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-    auto tr1_2 = simd_inst::vdiv_0ulp_ftz_true(tr1, simd_inst::vadds(csum1_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      vector_u32 v__58 = simd_inst::vselr((*(vector_u32 *)(&(tr0_2))), (*(vector_u32 *)(&(t_idx))));
+    cce_simd::vsts_norm(csum0_b_t_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1408)])), 0, mask_full);
+    cce_simd::vsts_norm(csum1_b_t_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 1472)])), 0, mask_full);
+    cce_simd::vsts_norm(cur0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 384)])), 0, mask_full);
+    cce_simd::vsts_norm(cur1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((step * 256) + 448)])), 0, mask_full);
+    auto tr0_2 = cce_simd::vdiv_0ulp_ftz_true(tr0, cce_simd::vadds(csum0_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+    auto tr1_2 = cce_simd::vdiv_0ulp_ftz_true(tr1, cce_simd::vadds(csum1_b_1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      vector_u32 v__58 = cce_simd::vselr((*(vector_u32 *)(&(tr0_2))), (*(vector_u32 *)(&(t_idx))));
     cur0 = (*(vector_f32 *)(&(v__58)));
-      vector_u32 v__59 = simd_inst::vselr((*(vector_u32 *)(&(tr1_2))), (*(vector_u32 *)(&(t_idx))));
+      vector_u32 v__59 = cce_simd::vselr((*(vector_u32 *)(&(tr1_2))), (*(vector_u32 *)(&(t_idx))));
     cur1 = (*(vector_f32 *)(&(v__59)));
   }
-  simd_inst::mem_bar(VST_VLD);
-  g0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2048)])), 0);
-  g1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2112)])), 0);
+  cce_simd::mem_bar(VST_VLD);
+  g0 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2048)])), 0);
+  g1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2112)])), 0);
   for (int32_t inv_step = 0; inv_step < 7; ++inv_step) {
-    auto xi0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(896 - (inv_step * 128))])), 0);
-    auto xi1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(960 - (inv_step * 128))])), 0);
-    auto sm0 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(1920 - (inv_step * 128))])), 0);
-    auto sm1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(1984 - (inv_step * 128))])), 0);
+    auto xi0 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(896 - (inv_step * 128))])), 0);
+    auto xi1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(960 - (inv_step * 128))])), 0);
+    auto sm0 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(1920 - (inv_step * 128))])), 0);
+    auto sm1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(1984 - (inv_step * 128))])), 0);
     if ((inv_step % 2) == 0) {
-      auto temp0 = simd_inst::vmul(g0, xi0, mask_full, MODE_ZEROING);
-      auto temp1 = simd_inst::vmul(g1, xi1, mask_full, MODE_ZEROING);
-        vector_u32 v__60 = simd_inst::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
+      auto temp0 = cce_simd::vmul(g0, xi0, mask_full, MODE_ZEROING);
+      auto temp1 = cce_simd::vmul(g1, xi1, mask_full, MODE_ZEROING);
+        vector_u32 v__60 = cce_simd::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
       auto _ = (*(vector_f32 *)(&(v__60)));
-            vector_u32 v__61 = simd_inst::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
-          vector_f32 v__62 = simd_inst::vcgadd((*(vector_f32 *)(&(v__61))), mask_lo, MODE_ZEROING);
-        vector_u32 v__63 = simd_inst::vselr((*(vector_u32 *)(&(v__62))), (*(vector_u32 *)(&(bcast_idx2))));
-            vector_u32 v__64 = simd_inst::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
-          vector_f32 v__65 = simd_inst::vcgadd((*(vector_f32 *)(&(v__64))), mask_hi, MODE_ZEROING);
-        vector_u32 v__66 = simd_inst::vselr((*(vector_u32 *)(&(v__65))), (*(vector_u32 *)(&(bcast_idx2))));
-      auto cs2_0_b = simd_inst::vsel((*(vector_f32 *)(&(v__63))), (*(vector_f32 *)(&(v__66))), mask_lo);
-        vector_u32 v__67 = simd_inst::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
+            vector_u32 v__61 = cce_simd::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
+          vector_f32 v__62 = cce_simd::vcgadd((*(vector_f32 *)(&(v__61))), mask_lo, MODE_ZEROING);
+        vector_u32 v__63 = cce_simd::vselr((*(vector_u32 *)(&(v__62))), (*(vector_u32 *)(&(bcast_idx2))));
+            vector_u32 v__64 = cce_simd::vselr((*(vector_u32 *)(&(temp0))), (*(vector_u32 *)(&(t_idx))));
+          vector_f32 v__65 = cce_simd::vcgadd((*(vector_f32 *)(&(v__64))), mask_hi, MODE_ZEROING);
+        vector_u32 v__66 = cce_simd::vselr((*(vector_u32 *)(&(v__65))), (*(vector_u32 *)(&(bcast_idx2))));
+      auto cs2_0_b = cce_simd::vsel((*(vector_f32 *)(&(v__63))), (*(vector_f32 *)(&(v__66))), mask_lo);
+        vector_u32 v__67 = cce_simd::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
       auto __1 = (*(vector_f32 *)(&(v__67)));
-            vector_u32 v__68 = simd_inst::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
-          vector_f32 v__69 = simd_inst::vcgadd((*(vector_f32 *)(&(v__68))), mask_lo, MODE_ZEROING);
-        vector_u32 v__70 = simd_inst::vselr((*(vector_u32 *)(&(v__69))), (*(vector_u32 *)(&(bcast_idx2))));
-            vector_u32 v__71 = simd_inst::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
-          vector_f32 v__72 = simd_inst::vcgadd((*(vector_f32 *)(&(v__71))), mask_hi, MODE_ZEROING);
-        vector_u32 v__73 = simd_inst::vselr((*(vector_u32 *)(&(v__72))), (*(vector_u32 *)(&(bcast_idx2))));
-      auto cs2_1_b = simd_inst::vsel((*(vector_f32 *)(&(v__70))), (*(vector_f32 *)(&(v__73))), mask_lo);
-        vector_u32 v__74 = simd_inst::vselr((*(vector_u32 *)(&(cs2_0_b))), (*(vector_u32 *)(&(t_idx))));
+            vector_u32 v__68 = cce_simd::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
+          vector_f32 v__69 = cce_simd::vcgadd((*(vector_f32 *)(&(v__68))), mask_lo, MODE_ZEROING);
+        vector_u32 v__70 = cce_simd::vselr((*(vector_u32 *)(&(v__69))), (*(vector_u32 *)(&(bcast_idx2))));
+            vector_u32 v__71 = cce_simd::vselr((*(vector_u32 *)(&(temp1))), (*(vector_u32 *)(&(t_idx))));
+          vector_f32 v__72 = cce_simd::vcgadd((*(vector_f32 *)(&(v__71))), mask_hi, MODE_ZEROING);
+        vector_u32 v__73 = cce_simd::vselr((*(vector_u32 *)(&(v__72))), (*(vector_u32 *)(&(bcast_idx2))));
+      auto cs2_1_b = cce_simd::vsel((*(vector_f32 *)(&(v__70))), (*(vector_f32 *)(&(v__73))), mask_lo);
+        vector_u32 v__74 = cce_simd::vselr((*(vector_u32 *)(&(cs2_0_b))), (*(vector_u32 *)(&(t_idx))));
       auto cs2_0_b_1 = (*(vector_f32 *)(&(v__74)));
-        vector_u32 v__75 = simd_inst::vselr((*(vector_u32 *)(&(cs2_1_b))), (*(vector_u32 *)(&(t_idx))));
+        vector_u32 v__75 = cce_simd::vselr((*(vector_u32 *)(&(cs2_1_b))), (*(vector_u32 *)(&(t_idx))));
       auto cs2_1_b_1 = (*(vector_f32 *)(&(v__75)));
-      auto cs2_0_b_2 = simd_inst::vdiv_0ulp_ftz_true(cs2_0_b_1, simd_inst::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      auto cs2_1_b_2 = simd_inst::vdiv_0ulp_ftz_true(cs2_1_b_1, simd_inst::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      g0 = simd_inst::vdiv_0ulp_ftz_true(simd_inst::vsub(g0, cs2_0_b_2, mask_full, MODE_ZEROING), simd_inst::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      g1 = simd_inst::vdiv_0ulp_ftz_true(simd_inst::vsub(g1, cs2_1_b_2, mask_full, MODE_ZEROING), simd_inst::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      auto cs2_0_b_2 = cce_simd::vdiv_0ulp_ftz_true(cs2_0_b_1, cce_simd::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      auto cs2_1_b_2 = cce_simd::vdiv_0ulp_ftz_true(cs2_1_b_1, cce_simd::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      g0 = cce_simd::vdiv_0ulp_ftz_true(cce_simd::vsub(g0, cs2_0_b_2, mask_full, MODE_ZEROING), cce_simd::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      g1 = cce_simd::vdiv_0ulp_ftz_true(cce_simd::vsub(g1, cs2_1_b_2, mask_full, MODE_ZEROING), cce_simd::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
     } else {
-      auto temp0_1 = simd_inst::vmul(g0, xi0, mask_full, MODE_ZEROING);
-      auto temp1_1 = simd_inst::vmul(g1, xi1, mask_full, MODE_ZEROING);
-          vector_f32 v__76 = simd_inst::vcgadd(temp0_1, mask_lo, MODE_ZEROING);
-        vector_u32 v__77 = simd_inst::vselr((*(vector_u32 *)(&(v__76))), (*(vector_u32 *)(&(bcast_idx2))));
-          vector_f32 v__78 = simd_inst::vcgadd(temp0_1, mask_hi, MODE_ZEROING);
-        vector_u32 v__79 = simd_inst::vselr((*(vector_u32 *)(&(v__78))), (*(vector_u32 *)(&(bcast_idx2))));
-      auto rs2_0_b = simd_inst::vsel((*(vector_f32 *)(&(v__77))), (*(vector_f32 *)(&(v__79))), mask_lo);
-          vector_f32 v__80 = simd_inst::vcgadd(temp1_1, mask_lo, MODE_ZEROING);
-        vector_u32 v__81 = simd_inst::vselr((*(vector_u32 *)(&(v__80))), (*(vector_u32 *)(&(bcast_idx2))));
-          vector_f32 v__82 = simd_inst::vcgadd(temp1_1, mask_hi, MODE_ZEROING);
-        vector_u32 v__83 = simd_inst::vselr((*(vector_u32 *)(&(v__82))), (*(vector_u32 *)(&(bcast_idx2))));
-      auto rs2_1_b = simd_inst::vsel((*(vector_f32 *)(&(v__81))), (*(vector_f32 *)(&(v__83))), mask_lo);
-      auto rs2_0_b_1 = simd_inst::vdiv_0ulp_ftz_true(rs2_0_b, simd_inst::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      auto rs2_1_b_1 = simd_inst::vdiv_0ulp_ftz_true(rs2_1_b, simd_inst::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      g0 = simd_inst::vdiv_0ulp_ftz_true(simd_inst::vsub(g0, rs2_0_b_1, mask_full, MODE_ZEROING), simd_inst::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
-      g1 = simd_inst::vdiv_0ulp_ftz_true(simd_inst::vsub(g1, rs2_1_b_1, mask_full, MODE_ZEROING), simd_inst::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      auto temp0_1 = cce_simd::vmul(g0, xi0, mask_full, MODE_ZEROING);
+      auto temp1_1 = cce_simd::vmul(g1, xi1, mask_full, MODE_ZEROING);
+          vector_f32 v__76 = cce_simd::vcgadd(temp0_1, mask_lo, MODE_ZEROING);
+        vector_u32 v__77 = cce_simd::vselr((*(vector_u32 *)(&(v__76))), (*(vector_u32 *)(&(bcast_idx2))));
+          vector_f32 v__78 = cce_simd::vcgadd(temp0_1, mask_hi, MODE_ZEROING);
+        vector_u32 v__79 = cce_simd::vselr((*(vector_u32 *)(&(v__78))), (*(vector_u32 *)(&(bcast_idx2))));
+      auto rs2_0_b = cce_simd::vsel((*(vector_f32 *)(&(v__77))), (*(vector_f32 *)(&(v__79))), mask_lo);
+          vector_f32 v__80 = cce_simd::vcgadd(temp1_1, mask_lo, MODE_ZEROING);
+        vector_u32 v__81 = cce_simd::vselr((*(vector_u32 *)(&(v__80))), (*(vector_u32 *)(&(bcast_idx2))));
+          vector_f32 v__82 = cce_simd::vcgadd(temp1_1, mask_hi, MODE_ZEROING);
+        vector_u32 v__83 = cce_simd::vselr((*(vector_u32 *)(&(v__82))), (*(vector_u32 *)(&(bcast_idx2))));
+      auto rs2_1_b = cce_simd::vsel((*(vector_f32 *)(&(v__81))), (*(vector_f32 *)(&(v__83))), mask_lo);
+      auto rs2_0_b_1 = cce_simd::vdiv_0ulp_ftz_true(rs2_0_b, cce_simd::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      auto rs2_1_b_1 = cce_simd::vdiv_0ulp_ftz_true(rs2_1_b, cce_simd::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      g0 = cce_simd::vdiv_0ulp_ftz_true(cce_simd::vsub(g0, rs2_0_b_1, mask_full, MODE_ZEROING), cce_simd::vadds(sm0, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
+      g1 = cce_simd::vdiv_0ulp_ftz_true(cce_simd::vsub(g1, rs2_1_b_1, mask_full, MODE_ZEROING), cce_simd::vadds(sm1, float(0x1.0c6f7a0b5ed8dp-20f/*1.000000e-06*/), mask_full, MODE_ZEROING), mask_full, MODE_ZEROING);
     }
   }
-  auto xi0_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0);
-  auto xi1_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0);
-  auto temp0_2 = simd_inst::vmul(g0, xi0_1, mask_full, MODE_ZEROING);
-  auto temp1_2 = simd_inst::vmul(g1, xi1_1, mask_full, MODE_ZEROING);
-      vector_f32 v__84 = simd_inst::vcgadd(temp0_2, mask_lo, MODE_ZEROING);
-    vector_u32 v__85 = simd_inst::vselr((*(vector_u32 *)(&(v__84))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__86 = simd_inst::vcgadd(temp0_2, mask_hi, MODE_ZEROING);
-    vector_u32 v__87 = simd_inst::vselr((*(vector_u32 *)(&(v__86))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rs0_b = simd_inst::vsel((*(vector_f32 *)(&(v__85))), (*(vector_f32 *)(&(v__87))), mask_lo);
-      vector_f32 v__88 = simd_inst::vcgadd(temp1_2, mask_lo, MODE_ZEROING);
-    vector_u32 v__89 = simd_inst::vselr((*(vector_u32 *)(&(v__88))), (*(vector_u32 *)(&(bcast_idx2))));
-      vector_f32 v__90 = simd_inst::vcgadd(temp1_2, mask_hi, MODE_ZEROING);
-    vector_u32 v__91 = simd_inst::vselr((*(vector_u32 *)(&(v__90))), (*(vector_u32 *)(&(bcast_idx2))));
-  auto rs1_b = simd_inst::vsel((*(vector_f32 *)(&(v__89))), (*(vector_f32 *)(&(v__91))), mask_lo);
-  g0 = simd_inst::vmul(simd_inst::vsub(g0, rs0_b, mask_full, MODE_ZEROING), xi0_1, mask_full, MODE_ZEROING);
-  g1 = simd_inst::vmul(simd_inst::vsub(g1, rs1_b, mask_full, MODE_ZEROING), xi1_1, mask_full, MODE_ZEROING);
-  simd_inst::vsts_norm(g0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2816)])), 0, mask_full);
-  simd_inst::vsts_norm(g1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2880)])), 0, mask_full);
+  auto xi0_1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[0])), 0);
+  auto xi1_1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[64])), 0);
+  auto temp0_2 = cce_simd::vmul(g0, xi0_1, mask_full, MODE_ZEROING);
+  auto temp1_2 = cce_simd::vmul(g1, xi1_1, mask_full, MODE_ZEROING);
+      vector_f32 v__84 = cce_simd::vcgadd(temp0_2, mask_lo, MODE_ZEROING);
+    vector_u32 v__85 = cce_simd::vselr((*(vector_u32 *)(&(v__84))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__86 = cce_simd::vcgadd(temp0_2, mask_hi, MODE_ZEROING);
+    vector_u32 v__87 = cce_simd::vselr((*(vector_u32 *)(&(v__86))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rs0_b = cce_simd::vsel((*(vector_f32 *)(&(v__85))), (*(vector_f32 *)(&(v__87))), mask_lo);
+      vector_f32 v__88 = cce_simd::vcgadd(temp1_2, mask_lo, MODE_ZEROING);
+    vector_u32 v__89 = cce_simd::vselr((*(vector_u32 *)(&(v__88))), (*(vector_u32 *)(&(bcast_idx2))));
+      vector_f32 v__90 = cce_simd::vcgadd(temp1_2, mask_hi, MODE_ZEROING);
+    vector_u32 v__91 = cce_simd::vselr((*(vector_u32 *)(&(v__90))), (*(vector_u32 *)(&(bcast_idx2))));
+  auto rs1_b = cce_simd::vsel((*(vector_f32 *)(&(v__89))), (*(vector_f32 *)(&(v__91))), mask_lo);
+  g0 = cce_simd::vmul(cce_simd::vsub(g0, rs0_b, mask_full, MODE_ZEROING), xi0_1, mask_full, MODE_ZEROING);
+  g1 = cce_simd::vmul(cce_simd::vsub(g1, rs1_b, mask_full, MODE_ZEROING), xi1_1, mask_full, MODE_ZEROING);
+  cce_simd::vsts_norm(g0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2816)])), 0, mask_full);
+  cce_simd::vsts_norm(g1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((x_ub_version_counter_1 % 3) >> 31)) * 128) + ((x_ub_version_counter_1 % 3) * 128)) + 2880)])), 0, mask_full);
 }
 
 extern "C" __global__ __vector__ void mhc_sinkhorn_bwd_asc_kernel(__gm__ float* grad_input, __gm__ float* grad_output, __gm__ float* x, int32_t num_tokens) {
@@ -249,3 +1311,182 @@ extern "C" __global__ __vector__ void mhc_sinkhorn_bwd_asc_kernel(__gm__ float* 
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
 }
 
+static double cce_host_exp(double x) {
+  if (x > 700.0) x = 700.0;
+  if (x < -745.0) return 0.0;
+  const double kLn2 = 0.693147180559945309417232121458176568;
+  int k = (int)(x / kLn2 + (x >= 0.0 ? 0.5 : -0.5));
+  double r = x - (double)k * kLn2;
+  double term = 1.0;
+  double sum = 1.0;
+  for (int i = 1; i < 24; ++i) {
+    term *= r / (double)i;
+    sum += term;
+  }
+  if (k > 0) for (int i = 0; i < k; ++i) sum *= 2.0;
+  else for (int i = 0; i < -k; ++i) sum *= 0.5;
+  return sum;
+}
+
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 9;
+  constexpr int32_t kDim = 4;
+  constexpr int32_t kRepeat = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr float kEps = 1e-6f;
+  constexpr int64_t kElems = (int64_t)kNumTokens * kDim * kDim;
+  constexpr size_t kBytes = (size_t)kElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_go = nullptr;
+  float* h_gi = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytes);
+  aclrtMallocHost((void**)&h_go, kBytes);
+  aclrtMallocHost((void**)&h_gi, kBytes);
+  aclrtMallocHost((void**)&h_want, kBytes);
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t i = 0; i < kDim; ++i) {
+      for (int32_t j = 0; j < kDim; ++j) {
+        const int64_t idx = ((int64_t)t * kDim + i) * kDim + j;
+        h_x[idx] = (float)(((t * 11 + i * 7 + j * 5) % 19) - 9) * 0.125f;
+        h_go[idx] = (float)(((t * 3 + i * 13 + j * 17) % 23) - 11) * 0.0625f;
+        h_gi[idx] = kSentinel;
+      }
+    }
+    // Forward reference, saving states for reverse pass.
+    double states_before[7][16];
+    double states_after[7][16];
+    double denoms[7][4];
+    bool is_col[7] = {true, false, true, false, true, false, true};
+    double cur[16];
+    for (int32_t i = 0; i < kDim; ++i) {
+      double rowmax = -1e300;
+      for (int32_t j = 0; j < kDim; ++j) {
+        cur[i * kDim + j] = (double)h_x[((int64_t)t * kDim + i) * kDim + j];
+        if (cur[i * kDim + j] > rowmax) rowmax = cur[i * kDim + j];
+      }
+      double sum = 0.0;
+      for (int32_t j = 0; j < kDim; ++j) {
+        cur[i * kDim + j] = cce_host_exp(cur[i * kDim + j] - rowmax);
+        sum += cur[i * kDim + j];
+      }
+      for (int32_t j = 0; j < kDim; ++j) cur[i * kDim + j] = cur[i * kDim + j] / sum + (double)kEps;
+    }
+    int op = 0;
+    // initial col normalize
+    for (int32_t j = 0; j < kDim; ++j) {
+      double csum = (double)kEps;
+      for (int32_t i = 0; i < kDim; ++i) csum += cur[i * kDim + j];
+      denoms[op][j] = csum;
+    }
+    for (int32_t q = 0; q < 16; ++q) states_before[op][q] = cur[q];
+    for (int32_t j = 0; j < kDim; ++j)
+      for (int32_t i = 0; i < kDim; ++i) cur[i * kDim + j] /= denoms[op][j];
+    for (int32_t q = 0; q < 16; ++q) states_after[op][q] = cur[q];
+    ++op;
+    for (int32_t rep = 1; rep < kRepeat; ++rep) {
+      for (int32_t i = 0; i < kDim; ++i) {
+        double rsum = (double)kEps;
+        for (int32_t j = 0; j < kDim; ++j) rsum += cur[i * kDim + j];
+        denoms[op][i] = rsum;
+      }
+      for (int32_t q = 0; q < 16; ++q) states_before[op][q] = cur[q];
+      for (int32_t i = 0; i < kDim; ++i)
+        for (int32_t j = 0; j < kDim; ++j) cur[i * kDim + j] /= denoms[op][i];
+      for (int32_t q = 0; q < 16; ++q) states_after[op][q] = cur[q];
+      ++op;
+      for (int32_t j = 0; j < kDim; ++j) {
+        double csum = (double)kEps;
+        for (int32_t i = 0; i < kDim; ++i) csum += cur[i * kDim + j];
+        denoms[op][j] = csum;
+      }
+      for (int32_t q = 0; q < 16; ++q) states_before[op][q] = cur[q];
+      for (int32_t j = 0; j < kDim; ++j)
+        for (int32_t i = 0; i < kDim; ++i) cur[i * kDim + j] /= denoms[op][j];
+      for (int32_t q = 0; q < 16; ++q) states_after[op][q] = cur[q];
+      ++op;
+    }
+    // Backward through normalize ops reverse.
+    double g[16];
+    for (int32_t i = 0; i < kDim; ++i)
+      for (int32_t j = 0; j < kDim; ++j)
+        g[i * kDim + j] = (double)h_go[((int64_t)t * kDim + i) * kDim + j];
+    for (int32_t o = 6; o >= 0; --o) {
+      double ng[16];
+      if (is_col[o]) {
+        for (int32_t j = 0; j < kDim; ++j) {
+          double dot = 0.0;
+          for (int32_t i = 0; i < kDim; ++i) dot += g[i * kDim + j] * states_after[o][i * kDim + j];
+          for (int32_t i = 0; i < kDim; ++i) ng[i * kDim + j] = (g[i * kDim + j] - dot) / denoms[o][j];
+        }
+      } else {
+        for (int32_t i = 0; i < kDim; ++i) {
+          double dot = 0.0;
+          for (int32_t j = 0; j < kDim; ++j) dot += g[i * kDim + j] * states_after[o][i * kDim + j];
+          for (int32_t j = 0; j < kDim; ++j) ng[i * kDim + j] = (g[i * kDim + j] - dot) / denoms[o][i];
+        }
+      }
+      for (int32_t q = 0; q < 16; ++q) g[q] = ng[q];
+    }
+    // Softmax backward (states_before[0] is softmax + eps; subtract eps to recover softmax).
+    for (int32_t i = 0; i < kDim; ++i) {
+      double sm[4];
+      double dot = 0.0;
+      for (int32_t j = 0; j < kDim; ++j) {
+        sm[j] = states_before[0][i * kDim + j] - (double)kEps;
+        dot += g[i * kDim + j] * sm[j];
+      }
+      for (int32_t j = 0; j < kDim; ++j) {
+        h_want[((int64_t)t * kDim + i) * kDim + j] = (float)(sm[j] * (g[i * kDim + j] - dot));
+      }
+    }
+  }
+
+  void* d_x = nullptr; void* d_go = nullptr; void* d_gi = nullptr;
+  aclrtMalloc(&d_x, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_go, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_gi, kBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytes, h_x, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_go, kBytes, h_go, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_gi, kBytes, h_gi, kBytes, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  mhc_sinkhorn_bwd_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_gi, (float*)d_go, (float*)d_x, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_gi, kBytes, d_gi, kBytes, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kElems; ++i) {
+    const float got = h_gi[i];
+    const float want = h_want[i];
+    if (got == kSentinel) ++unwritten;
+    const double d = (double)got - (double)want;
+    const double e = d < 0.0 ? -d : d;
+    if (e > max_abs) max_abs = e;
+    if (e > 2e-3) {
+      if (mismatches < 8) printf("grad_input[%lld]: got %.9g, expected %.9g\n", (long long)i, got, want);
+      ++mismatches;
+    }
+  }
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("mhc_sinkhorn_bwd: tokens=%d dim=%d repeat=%d  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kDim, kRepeat, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x); aclrtFree(d_go); aclrtFree(d_gi);
+  aclrtFreeHost(h_x); aclrtFreeHost(h_go); aclrtFreeHost(h_gi); aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream); aclrtDestroyContext(context); aclrtResetDevice(kDeviceId); aclFinalize();
+  return ok ? 0 : 1;
+}

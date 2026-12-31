@@ -1,26 +1,27 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
 __simd_vf__ inline void mhc_pre_apply_mix_fwd_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t mix_ub_version_counter_1) {
   vector_f32 mix_reg[4];
   vector_f32 xs[4];
   vector_f32 acc;
-  mix_reg[0] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61440)])), 0);
-  mix_reg[1] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61441)])), 0);
-  mix_reg[2] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61442)])), 0);
-  mix_reg[3] = simd_inst::vlds_brc_elem<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61443)])), 0);
+  asc_loadalign_brc_elem(mix_reg[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61440)])), 0);
+  asc_loadalign_brc_elem(mix_reg[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61441)])), 0);
+  asc_loadalign_brc_elem(mix_reg[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61442)])), 0);
+  asc_loadalign_brc_elem(mix_reg[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 8) + ((mix_ub_version_counter_1 % 3) * 8)) + 61443)])), 0);
   for (int32_t c = 0; c < 64; ++c) {
-    xs[0] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64))])), 0);
-    xs[1] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 4096)])), 0);
-    xs[2] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 8192)])), 0);
-    xs[3] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 12288)])), 0);
+    asc_loadalign(xs[0], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64))])), 0);
+    asc_loadalign(xs[1], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 4096)])), 0);
+    asc_loadalign(xs[2], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 8192)])), 0);
+    asc_loadalign(xs[3], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 16384) + ((mix_ub_version_counter_1 % 3) * 16384)) + (c * 64)) + 12288)])), 0);
     vector_bool v = asc_create_mask_b32(PAT_ALL);
-    acc = simd_inst::vmul(xs[0], mix_reg[0], v, MODE_ZEROING);
-    simd_inst::vmula((&(acc)), xs[1], mix_reg[1], v, MODE_ZEROING);
-    simd_inst::vmula((&(acc)), xs[2], mix_reg[2], v, MODE_ZEROING);
-    simd_inst::vmula((&(acc)), xs[3], mix_reg[3], v, MODE_ZEROING);
-    auto val = acc;
-    simd_inst::vsts_norm(val, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 4096) + ((mix_ub_version_counter_1 % 3) * 4096)) + (c * 64)) + 49152)])), 0, v);
+    asc_mul(acc, xs[0], mix_reg[0], v);
+    ::vmula(acc, xs[1], mix_reg[1], v, MODE_ZEROING);
+    ::vmula(acc, xs[2], mix_reg[2], v, MODE_ZEROING);
+    ::vmula(acc, xs[3], mix_reg[3], v, MODE_ZEROING);
+    asc_storealign((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((((3 & ((mix_ub_version_counter_1 % 3) >> 31)) * 4096) + ((mix_ub_version_counter_1 % 3) * 4096)) + (c * 64)) + 49152)])), acc, 0, v);
   }
 }
 
@@ -60,3 +61,100 @@ extern "C" __global__ __vector__ void mhc_pre_apply_mix_fwd_asc_kernel(__gm__ fl
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 8;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kMhc = 4;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kXElems = (int64_t)kNumTokens * kMhc * kHidden;
+  constexpr int64_t kMixElems = (int64_t)kNumTokens * kMhc;
+  constexpr int64_t kOElems = (int64_t)kNumTokens * kHidden;
+  constexpr size_t kBytesX = (size_t)kXElems * sizeof(float);
+  constexpr size_t kBytesMix = (size_t)kMixElems * sizeof(float);
+  constexpr size_t kBytesO = (size_t)kOElems * sizeof(float);
+  constexpr float kSentinel = -12345.0f;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  float* h_mix = nullptr;
+  float* h_o = nullptr;
+  float* h_want = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_mix, kBytesMix);
+  aclrtMallocHost((void**)&h_o, kBytesO);
+  aclrtMallocHost((void**)&h_want, kBytesO);
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t m = 0; m < kMhc; ++m) {
+      h_mix[(int64_t)t * kMhc + m] = (float)(m + 1) * 0.25f;
+    }
+    for (int32_t h = 0; h < kHidden; ++h) {
+      float acc = 0.0f;
+      for (int32_t m = 0; m < kMhc; ++m) {
+        const int64_t idx = ((int64_t)t * kMhc + m) * kHidden + h;
+        const float v = (float)(((((int64_t)t * 17 + m * 5 + h * 3) % 29) - 14)) * 0.125f;
+        h_x[idx] = v;
+        acc += h_mix[(int64_t)t * kMhc + m] * v;
+      }
+      h_want[(int64_t)t * kHidden + h] = acc;
+      h_o[(int64_t)t * kHidden + h] = kSentinel;
+    }
+  }
+
+  void* d_x = nullptr;
+  void* d_mix = nullptr;
+  void* d_o = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_mix, kBytesMix, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_o, kBytesO, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_mix, kBytesMix, h_mix, kBytesMix, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_o, kBytesO, h_o, kBytesO, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  mhc_pre_apply_mix_fwd_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_mix, (float*)d_o, (float*)d_x, kNumTokens);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_o, kBytesO, d_o, kBytesO, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int unwritten = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kOElems; ++i) {
+    const float got = h_o[i];
+    const float want = h_want[i];
+    if (got == kSentinel) ++unwritten;
+    const double diff = (double)got - (double)want;
+    const double abs_err = diff < 0.0 ? -diff : diff;
+    if (abs_err > max_abs) max_abs = abs_err;
+    if (abs_err > 1e-5) {
+      if (mismatches < 8) {
+        printf("o[%lld]: got %.9g, expected %.9g\n", (long long)i, got, want);
+      }
+      ++mismatches;
+    }
+  }
+
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("mhc_pre_apply_mix_fwd: tokens=%d hidden=%d mhc=%d  elems=%lld  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kHidden, kMhc, (long long)kOElems, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x);
+  aclrtFree(d_mix);
+  aclrtFree(d_o);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_mix);
+  aclrtFreeHost(h_o);
+  aclrtFreeHost(h_want);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}

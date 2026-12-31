@@ -1,6 +1,74 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "c_api/asc_simd.h"
+#include "simt_api/asc_bf16.h"
+
+struct cce_pair_f32 { vector_f32 v0; vector_f32 v1; };
+struct cce_pair_u32 { vector_u32 v0; vector_u32 v1; };
+struct cce_pair_u16 { vector_u16 v0; vector_u16 v1; };
+__simd_callee__ inline cce_pair_f32 cce_vdintlv(vector_f32 a, vector_f32 b) {
+  cce_pair_f32 d;
+  asc_deintlv(d.v0, d.v1, a, b);
+  return d;
+}
+__simd_callee__ inline cce_pair_u32 cce_vdintlv(vector_u32 a, vector_u32 b) {
+  cce_pair_u32 d;
+  asc_deintlv(d.v0, d.v1, a, b);
+  return d;
+}
+__simd_callee__ inline cce_pair_u16 cce_vdintlv(vector_u16 a, vector_u16 b) {
+  cce_pair_u16 d;
+  asc_deintlv(d.v0, d.v1, a, b);
+  return d;
+}
+__simd_callee__ inline cce_pair_u32 cce_vintlv(vector_u32 a, vector_u32 b) {
+  cce_pair_u32 d;
+  asc_intlv(d.v0, d.v1, a, b);
+  return d;
+}
+template <typename Order>
+__simd_callee__ inline vector_s32 cce_vci_i32(int32_t v, Order) {
+  vector_s32 d;
+  asc_arange(d, v);
+  return d;
+}
+template <typename Mode>
+__simd_callee__ inline vector_u32 cce_vdup_u32(uint32_t v, vector_bool m, Mode) {
+  vector_u32 d;
+  asc_duplicate_scalar(d, v, m);
+  return d;
+}
+template <typename Mode>
+__simd_callee__ inline vector_u32 cce_vmuls(vector_u32 a, uint32_t s, vector_bool m, Mode) {
+  vector_u32 d;
+  asc_mul_scalar(d, a, s, m);
+  return d;
+}
+template <typename Mode>
+__simd_callee__ inline vector_u32 cce_vadd(vector_u32 a, vector_u32 b, vector_bool m, Mode) {
+  vector_u32 d;
+  asc_add(d, a, b, m);
+  return d;
+}
+template <typename Mode>
+__simd_callee__ inline vector_u32 cce_vxor(vector_u32 a, vector_u32 b, vector_bool m, Mode) {
+  vector_u32 d;
+  asc_xor(d, a, b, m);
+  return d;
+}
+template <typename S, typename Mode>
+__simd_callee__ inline vector_u32 cce_vshrs(vector_u32 a, S sh, vector_bool m, Mode) {
+  vector_u32 d;
+  asc_shiftright_scalar(d, a, (uint32_t)sh, m);
+  return d;
+}
+__simd_callee__ inline vector_bool cce_vcmp_lt(vector_u16 a, vector_u16 b, vector_bool m) {
+  vector_bool d;
+  asc_lt(d, a, b, m);
+  return d;
+}
 __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int64_t w, int32_t block_idx) {
   vector_f32 in_chunk[4];
   vector_f32 tmp[4];
@@ -13,64 +81,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)(((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64));
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(i * 256)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 128)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(i * 256)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 128)])), res2, 0, v_7);
   }
 }
 
@@ -86,64 +154,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_1(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)3840);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15360)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15488)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15360)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15488)])), res2, 0, v_7);
   }
 }
 
@@ -159,64 +227,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_2(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 30720)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 30720)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)7680);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 61440)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 61568)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 61440)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 61568)])), res2, 0, v_7);
   }
 }
 
@@ -232,64 +300,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_3(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 46080)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 46080)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)11520);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 76800)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 76928)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 76800)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 76928)])), res2, 0, v_7);
   }
 }
 
@@ -305,64 +373,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_4(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)15360);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 30720)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 30848)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 30720)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 30848)])), res2, 0, v_7);
   }
 }
 
@@ -378,64 +446,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_5(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)19200);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 46080)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 46208)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 46080)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 46208)])), res2, 0, v_7);
   }
 }
 
@@ -451,64 +519,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_6(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 46080)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 46080)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)23040);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 92160)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 92288)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 92160)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 92288)])), res2, 0, v_7);
   }
 }
 
@@ -524,64 +592,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_7(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 30720)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 30720)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((w * (int64_t)1966080) + (((int64_t)((int32_t)block_idx)) * (int64_t)30720)) + (((int64_t)i) * (int64_t)64)) + (int64_t)26880);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 107520)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 107648)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 107520)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 107648)])), res2, 0, v_7);
   }
 }
 
@@ -597,64 +665,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_8(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((i * 256) + (j * 64))])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)(((((_tmp * (int64_t)491520) + ((n / (int64_t)122880) * (int64_t)30720)) + (((n % (int64_t)122880) >> (int64_t)63) * (int64_t)30720)) + (((int64_t)((int32_t)block_idx)) * (int64_t)7680)) + (((int64_t)i) * (int64_t)64));
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(i * 256)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 128)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(i * 256)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 128)])), res2, 0, v_7);
   }
 }
 
@@ -670,64 +738,64 @@ __simd_vf__ inline void cast_kernel_asc_kernel_simd_vf_9(__ubuf__ uint8_t* buf_d
   for (int32_t i = 0; i < 60; ++i) {
     #pragma unroll
     for (int32_t j = 0; j < 4; ++j) {
-      in_chunk[j] = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
+      asc_loadalign(in_chunk[j], (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((i * 256) + (j * 64)) + 15360)])), 0);
     }
-    auto v = simd_inst::vdintlv(in_chunk[0], in_chunk[1]);
+    auto v = cce_vdintlv(in_chunk[0], in_chunk[1]);
     tmp[0] = v.v0;
     tmp[1] = v.v1;
-    auto v_1 = simd_inst::vdintlv(in_chunk[2], in_chunk[3]);
+    auto v_1 = cce_vdintlv(in_chunk[2], in_chunk[3]);
     tmp[2] = v_1.v0;
     tmp[3] = v_1.v1;
-    auto v_2 = simd_inst::vdintlv(tmp[0], tmp[2]);
+    auto v_2 = cce_vdintlv(tmp[0], tmp[2]);
     tmp[0] = v_2.v0;
     tmp[2] = v_2.v1;
-    auto v_3 = simd_inst::vdintlv(tmp[1], tmp[3]);
+    auto v_3 = cce_vdintlv(tmp[1], tmp[3]);
     tmp[1] = v_3.v0;
     tmp[3] = v_3.v1;
         uint32_t v_ = (uint32_t)((((((_tmp * (int64_t)491520) + ((n / (int64_t)122880) * (int64_t)30720)) + (((n % (int64_t)122880) >> (int64_t)63) * (int64_t)30720)) + (((int64_t)((int32_t)block_idx)) * (int64_t)7680)) + (((int64_t)i) * (int64_t)64)) + (int64_t)3840);
-      vector_s32 v__1 = simd_inst::vci<int32_t>((*(int32_t *)(&(v_))), INC_ORDER);
+      vector_s32 v__1 = cce_vci_i32((*(int32_t *)(&(v_))), INC_ORDER);
     auto quad_offsets = (*(vector_u32 *)(&(v__1)));
     weighted[0] = quad_offsets;
     vector_bool v_4 = asc_create_mask_b32(PAT_ALL);
       vector_f32 v__2 = tmp[0];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__2))), simd_inst::vdup<uint32_t>((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__2))), cce_vdup_u32((uint32_t)1450300459, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__3 = tmp[1];
-    simd_inst::vmula((&(weighted[0])), (*(vector_u32 *)(&(v__3))), simd_inst::vdup<uint32_t>((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    ::vmula(weighted[0], (*(vector_u32 *)(&(v__3))), cce_vdup_u32((uint32_t)2576737433, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
       vector_f32 v__4 = tmp[2];
-    weighted[1] = simd_inst::vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
+    weighted[1] = cce_vmuls((*(vector_u32 *)(&(v__4))), (uint32_t)2900474021, v_4, MODE_ZEROING);
       vector_f32 v__5 = tmp[3];
-    simd_inst::vmula((&(weighted[1])), (*(vector_u32 *)(&(v__5))), simd_inst::vdup<uint32_t>((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h_1 = simd_inst::vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
-    h_1 = simd_inst::vxor(simd_inst::vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    ::vmula(weighted[1], (*(vector_u32 *)(&(v__5))), cce_vdup_u32((uint32_t)3780334477, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h_1 = cce_vadd(weighted[0], weighted[1], v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 23, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
+    h_1 = cce_vmuls(h_1, (uint32_t)2146121005, v_4, MODE_ZEROING);
+    h_1 = cce_vxor(cce_vshrs(h_1, 16, v_4, MODE_ZEROING), h_1, v_4, MODE_ZEROING);
     auto h_2 = h_1;
-    h[0] = simd_inst::vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
-    h[0] = simd_inst::vxor(h[0], simd_inst::vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    h[1] = simd_inst::vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
-    h[1] = simd_inst::vxor(h[1], simd_inst::vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
-    auto v_5 = simd_inst::vintlv(h[0], h[1]);
+    h[0] = cce_vmuls(h_2, (uint32_t)2221713035, v_4, MODE_ZEROING);
+    h[0] = cce_vxor(h[0], cce_vshrs(h[0], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    h[1] = cce_vmuls(h_2, (uint32_t)3545902487, v_4, MODE_ZEROING);
+    h[1] = cce_vxor(h[1], cce_vshrs(h[1], 11, v_4, MODE_ZEROING), v_4, MODE_ZEROING);
+    auto v_5 = cce_vintlv(h[0], h[1]);
     h[0] = v_5.v0;
     h[1] = v_5.v1;
     auto x1 = in_chunk[0];
     auto x2 = in_chunk[1];
     auto rbits = h[0];
-    auto v_6 = simd_inst::vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
+    auto v_6 = cce_vdintlv((*(vector_u16 *)(&(x1))), (*(vector_u16 *)(&(x2))));
     hi = v_6.v1;
     vector_bool v_7 = asc_create_mask_b16(PAT_ALL);
-    auto should_carry = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
+    auto should_carry = cce_vcmp_lt((*(vector_u16 *)(&(rbits))), v_6.v0, v_7);
     ::vadds(*((&(hi))), hi, (uint16_t)1, should_carry, MODE_MERGING);
     auto res1 = (*(vector_bf16 *)(&(hi)));
     auto x1_1 = in_chunk[2];
     auto x2_1 = in_chunk[3];
     auto rbits_1 = h[1];
-    auto v_8 = simd_inst::vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
+    auto v_8 = cce_vdintlv((*(vector_u16 *)(&(x1_1))), (*(vector_u16 *)(&(x2_1))));
     hi_1 = v_8.v1;
-    auto should_carry_1 = simd_inst::vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
+    auto should_carry_1 = cce_vcmp_lt((*(vector_u16 *)(&(rbits_1))), v_8.v0, v_7);
     ::vadds(*((&(hi_1))), hi_1, (uint16_t)1, should_carry_1, MODE_MERGING);
     auto res2 = (*(vector_bf16 *)(&(hi_1)));
-    simd_inst::vsts_norm(res1, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15360)])), 0, v_7);
-    simd_inst::vsts_norm(res2, (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15488)])), 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15360)])), res1, 0, v_7);
+    asc_storealign((__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((i * 256) + 15488)])), res2, 0, v_7);
   }
 }
 
@@ -848,3 +916,135 @@ extern "C" __global__ __vector__ void cast_kernel_asc_kernel(__gm__ float* x, __
   asc_sync_wait(PIPE_V, PIPE_MTE2, static_cast<event_t>(2));
 }
 
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kBlocks = 64;
+  constexpr int64_t kN = 4 * 122880 + 4096;  // exercises full-group and tail paths
+  constexpr size_t kBytesX = (size_t)kN * sizeof(float);
+  constexpr size_t kBytesY = (size_t)kN * sizeof(uint16_t);
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  float* h_x = nullptr;
+  uint32_t* h_bits = nullptr;
+  uint16_t* h_y = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_bits, (size_t)kN * sizeof(uint32_t));
+  aclrtMallocHost((void**)&h_y, kBytesY);
+
+  union { uint32_t u; float f; } cvt;
+  for (int64_t i = 0; i < kN; ++i) {
+    uint32_t mag = 0x3f000000u + (uint32_t)(((uint64_t)i * 2654435761ull) % 0x00800000ull);
+    if ((i % 17) == 0) mag &= 0xffff0000u;  // exact bf16 input
+    uint32_t bits = mag | ((i & 1) ? 0x80000000u : 0u);
+    h_bits[i] = bits;
+    cvt.u = bits;
+    h_x[i] = cvt.f;
+    ((uint16_t*)h_y)[i] = 0xABABu;
+  }
+
+  void* d_x = nullptr;
+  void* d_y = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_y, kBytesY, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_y, kBytesY, h_y, kBytesY, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  cast_kernel_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_x, (bfloat16_t*)d_y, kN);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_y, kBytesY, d_y, kBytesY, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0;
+  int exact_mismatches = 0;
+  int64_t sr_diff_rne = 0;
+  int64_t sr_up = 0;
+  int64_t sr_down = 0;
+  double mean_error_sum = 0.0;
+  double abs_input_sum = 0.0;
+  union { uint16_t u; uint16_t bf; } bf_cvt;
+  for (int64_t i = 0; i < kN; ++i) {
+    const uint32_t bits = h_bits[i];
+    const uint16_t hi = (uint16_t)(bits >> 16);
+    const uint16_t lo = (uint16_t)(bits & 0xFFFFu);
+    const uint16_t got = ((uint16_t*)h_y)[i];
+    const uint16_t hi1 = (uint16_t)(hi + 1u);
+    if (got != hi && got != hi1) {
+      if (mismatches < 8) {
+        printf("cast[%lld]: input=0x%08x allowed bf16=0x%04x/0x%04x got=0x%04x\n",
+               (long long)i, bits, hi, hi1, got);
+      }
+      ++mismatches;
+      continue;
+    }
+    if (lo == 0u && got != hi) {
+      if (exact_mismatches < 8) {
+        printf("cast exact[%lld]: input=0x%08x expected bf16=0x%04x got=0x%04x\n",
+               (long long)i, bits, hi, got);
+      }
+      ++exact_mismatches;
+    }
+    // Round-to-nearest-even expected bf16 code for statistic / adjacency check.
+    uint16_t rne = hi;
+    if (lo > 0x8000u || (lo == 0x8000u && (hi & 1u))) rne = (uint16_t)(hi + 1u);
+    if (got != rne) ++sr_diff_rne;
+    if (got == hi1) ++sr_up;
+    if (got == hi) ++sr_down;
+    // Approximate numeric error: compare high16 result to input.
+    cvt.u = bits;
+    bf_cvt.u = got;
+    uint32_t out_bits = ((uint32_t)got) << 16;
+    cvt.u = out_bits;
+    const float got_f = cvt.f;
+    cvt.u = bits;
+    const float in_f = cvt.f;
+    mean_error_sum += (double)got_f - (double)in_f;
+    abs_input_sum += in_f < 0.0f ? -(double)in_f : (double)in_f;
+  }
+  // Restore cvt for mean error calculation above was done inline; compute bias summary.
+  const double mean_error = mean_error_sum / (double)kN;
+  const double abs_mean = abs_input_sum / (double)kN;
+  const double normalized_bias = abs_mean > 0.0 ? mean_error / abs_mean : 0.0;
+
+  // Determinism check: second launch on same input must produce identical bytes.
+  void* d_y2 = nullptr;
+  uint16_t* h_y2 = nullptr;
+  aclrtMallocHost((void**)&h_y2, kBytesY);
+  aclrtMalloc(&d_y2, kBytesY, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_y2, kBytesY, h_y, kBytesY, ACL_MEMCPY_HOST_TO_DEVICE);
+  cast_kernel_asc_kernel<<<kBlocks, nullptr, stream>>>((float*)d_x, (bfloat16_t*)d_y2, kN);
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_y2, kBytesY, d_y2, kBytesY, ACL_MEMCPY_DEVICE_TO_HOST);
+  int nondeterministic = 0;
+  for (int64_t i = 0; i < kN; ++i) {
+    if (((uint16_t*)h_y2)[i] != ((uint16_t*)h_y)[i]) ++nondeterministic;
+  }
+
+  const bool ok = (mismatches == 0) && (exact_mismatches == 0) &&
+                  (nondeterministic == 0) && (sr_diff_rne > 0) &&
+                  (sr_up > 0) && (sr_down > 0) &&
+                  (normalized_bias < 0.01);
+  printf("cast: n=%lld  mismatches=%d exact_mismatches=%d nondeterministic=%d "
+         "sr_diff_rne=%lld sr_down=%lld sr_up=%lld norm_bias=%.3g  %s\n",
+         (long long)kN, mismatches, exact_mismatches, nondeterministic,
+         (long long)sr_diff_rne, (long long)sr_down, (long long)sr_up,
+         normalized_bias, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x);
+  aclrtFree(d_y);
+  aclrtFree(d_y2);
+  aclrtFreeHost(h_x);
+  aclrtFreeHost(h_bits);
+  aclrtFreeHost(h_y);
+  aclrtFreeHost(h_y2);
+  aclrtDestroyStream(stream);
+  aclrtDestroyContext(context);
+  aclrtResetDevice(kDeviceId);
+  aclFinalize();
+  return ok ? 0 : 1;
+}

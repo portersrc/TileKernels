@@ -1,6 +1,1068 @@
-#include <tl_templates/ascend/common.h>
-#include <tl_templates/ascend/debug.h>
-#include <tl_templates/ascend/simd_inst.h>
+#include <acl/acl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <type_traits>
+#include "c_api/asc_simd.h"
+#include "simt_api/asc_bf16.h"
+#include "simt_api/asc_fp16.h"
+#include "simt_api/asc_fp8.h"
+#include "simt_api/asc_simt.h"
+
+namespace cce_simd {
+template <typename T> struct vec {};
+
+template <> struct vec<float> {
+  using type = vector_f32;
+};
+template <> struct vec<half> {
+  using type = vector_f16;
+};
+
+#if (__NPU_ARCH__ == 3510)
+template <> struct vec<bfloat16_t> {
+  using type = vector_bf16;
+};
+template <> struct vec<float8_e4m3_t> {
+  using type = vector_f8e4m3;
+};
+template <> struct vec<float8_e5m2_t> {
+  using type = vector_f8e5m2;
+};
+template <> struct vec<float8_e8m0_t> {
+  using type = vector_f8e8m0;
+};
+template <> struct vec<float4_e2m1x2_t> {
+  using type = vector_f4e2m1x2;
+};
+template <> struct vec<float4_e1m2x2_t> {
+  using type = vector_f4e1m2x2;
+};
+#endif
+
+template <> struct vec<uint32_t> {
+  using type = vector_u32;
+};
+
+template <> struct vec<uint16_t> {
+  using type = vector_u16;
+};
+
+template <> struct vec<uint8_t> {
+  using type = vector_u8;
+};
+
+template <> struct vec<int32_t> {
+  using type = vector_s32;
+};
+
+template <> struct vec<int16_t> {
+  using type = vector_s16;
+};
+
+template <> struct vec<int8_t> {
+  using type = vector_s8;
+};
+
+template <> struct vec<int64_t> {
+  using type = vector_s64;
+};
+
+template <> struct vec<uint64_t> {
+  using type = vector_u64;
+};
+
+template <typename FirstVec, typename SecondVec = FirstVec> struct vec_pair {
+  FirstVec v0;
+  SecondVec v1;
+};
+
+template <typename T> using vec_t = typename vec<T>::type;
+
+// C APIs produce a zeroing result for masked register operations. Legalized
+// MODE_MERGING calls use this helper to preserve inactive destination lanes,
+// matching the software merge in the CCE intrinsics on dav-3510.
+template <typename Vec>
+__simd_callee__ inline Vec merge_masked(Vec &dst, Vec result,
+                                        vector_bool mask) {
+  Vec old_dst = dst;
+  asc_select(dst, result, old_dst, mask);
+  return dst;
+}
+
+template <typename Vec, typename Pattern>
+__simd_callee__ inline vector_bool reduction_result_mask(Pattern pattern) {
+  if constexpr (std::is_same<Vec, vector_s8>::value ||
+                std::is_same<Vec, vector_u8>::value) {
+    return asc_create_mask_b8(pattern);
+  } else if constexpr (std::is_same<Vec, vector_s16>::value ||
+                       std::is_same<Vec, vector_u16>::value ||
+                       std::is_same<Vec, vector_f16>::value ||
+                       std::is_same<Vec, vector_bf16>::value) {
+    return asc_create_mask_b16(pattern);
+  } else {
+    return asc_create_mask_b32(pattern);
+  }
+}
+
+template <typename SrcVec> struct widen_vec {
+  using type = SrcVec;
+};
+
+template <> struct widen_vec<vector_s8> {
+  using type = vector_s16;
+};
+
+template <> struct widen_vec<vector_u8> {
+  using type = vector_u16;
+};
+
+template <> struct widen_vec<vector_s16> {
+  using type = vector_s32;
+};
+
+template <> struct widen_vec<vector_u16> {
+  using type = vector_u32;
+};
+
+template <typename SrcVec> using widen_vec_t = typename widen_vec<SrcVec>::type;
+
+// Single-distribution register loads. T determines the element width;
+// codegen selects one C API per distribution family.
+#define SIMD_INST_DEFINE_LOAD(Op, CApi)                                        \
+  template <typename T, typename Offset>                                       \
+  __simd_callee__ inline vec_t<T> Op(__ubuf__ T *src, Offset offset) {         \
+    vec_t<T> dst;                                                              \
+    CApi(dst, src, offset);                                                    \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename T>                                                        \
+  __simd_callee__ inline vec_pair<vec_t<T>, __ubuf__ T *> Op##_postupdate(     \
+      __ubuf__ T *src, int32_t offset) {                                       \
+    vec_pair<vec_t<T>, __ubuf__ T *> dst;                                      \
+    CApi##_postupdate(dst.v0, src, offset);                                    \
+    dst.v1 = src;                                                              \
+    return dst;                                                                \
+  }
+
+SIMD_INST_DEFINE_LOAD(vlds_norm, asc_loadalign)
+SIMD_INST_DEFINE_LOAD(vlds_brc_elem, asc_loadalign_brc_elem)
+SIMD_INST_DEFINE_LOAD(vlds_upsample, asc_loadalign_upsample)
+SIMD_INST_DEFINE_LOAD(vlds_downsample, asc_loadalign_downsample)
+SIMD_INST_DEFINE_LOAD(vlds_unpack, asc_loadalign_unpack)
+SIMD_INST_DEFINE_LOAD(vlds_unpack4, asc_loadalign_unpack4)
+SIMD_INST_DEFINE_LOAD(vlds_brc_datablock, asc_loadalign_brc_datablock)
+SIMD_INST_DEFINE_LOAD(vlds_brc_elem2datablock, asc_loadalign_brc_elem2datablock)
+
+#undef SIMD_INST_DEFINE_LOAD
+
+// Predicate-register loads. One entry per asc_loadalign* predicate variant;
+// mirrors the vlds_* split, so codegen selects the distribution by name
+// instead of threading a `dist` branch through the body.
+__simd_callee__ inline vector_bool plds_norm(__ubuf__ uint32_t *src,
+                                             int32_t offset) {
+  vector_bool dst;
+  asc_loadalign(dst, src, offset);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool plds_upsample(__ubuf__ uint32_t *src,
+                                                 int32_t offset) {
+  vector_bool dst;
+  asc_loadalign_upsample(dst, src, offset);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool plds_downsample(__ubuf__ uint32_t *src,
+                                                   int32_t offset) {
+  vector_bool dst;
+  asc_loadalign_downsample(dst, src, offset);
+  return dst;
+}
+
+// Predicate-register stores. One entry per asc_storealign* predicate variant.
+__simd_callee__ inline void psts_norm(vector_bool src, __ubuf__ uint32_t *base,
+                                      int32_t offset) {
+  asc_storealign(base, src, offset);
+}
+
+__simd_callee__ inline void psts_pack(vector_bool src, __ubuf__ uint32_t *base,
+                                      int32_t offset) {
+  asc_storealign_pack(base, src, offset);
+}
+
+// Dual-dest memory load (ASC DIST_DINTLV_B16). Prefer ::vld(dst0,dst1,...)
+// which wraps ::vlds on dav-3510; matches asc_loadalign_v2_impl.h.
+template <typename T, typename Dist>
+__simd_callee__ inline vec_pair<vec_t<T>> vld_x2(__ubuf__ T *src, Dist dist) {
+  vec_pair<vec_t<T>> dst;
+  asc_loadalign_deintlv(dst.v0, dst.v1, src);
+  return dst;
+}
+
+template <typename T, typename Offset, typename Dist>
+__simd_callee__ inline vec_pair<vec_t<T>> vld_x2(__ubuf__ T *src, Offset offset,
+                                                 Dist dist) {
+  vec_pair<vec_t<T>> dst;
+  asc_loadalign_deintlv(dst.v0, dst.v1, src, offset);
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline vec_t<T> vgatherb(__ubuf__ T *base, vector_u32 idx) {
+  vec_t<T> dst;
+  asc_gather_datablock(dst, base, idx);
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline vec_t<T> vgatherb(__ubuf__ T *base, vector_u32 idx,
+                                         vector_bool mask) {
+  vec_t<T> dst;
+  asc_gather_datablock(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename T, typename IdxVec>
+__simd_callee__ inline vec_t<T> vgather2(__ubuf__ T *base, IdxVec idx,
+                                         vector_bool mask) {
+  vec_t<T> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename IdxVec>
+__simd_callee__ inline widen_vec_t<vec_t<int8_t>>
+vgather2(__ubuf__ int8_t *base, IdxVec idx, vector_bool mask) {
+  widen_vec_t<vec_t<int8_t>> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename IdxVec>
+__simd_callee__ inline widen_vec_t<vec_t<uint8_t>>
+vgather2(__ubuf__ uint8_t *base, IdxVec idx, vector_bool mask) {
+  widen_vec_t<vec_t<uint8_t>> dst;
+  asc_gather(dst, base, idx, mask);
+  return dst;
+}
+
+template <typename T, typename IdxVec>
+__simd_callee__ inline void vscatter(vec_t<T> data, __ubuf__ T *base,
+                                     IdxVec idx, vector_bool mask) {
+  asc_scatter(base, data, idx, mask);
+}
+
+__simd_callee__ inline vector_bool pand(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_and(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool por(vector_bool src_0, vector_bool src_1,
+                                       vector_bool mask) {
+  vector_bool dst;
+  asc_or(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool pxor(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_xor(dst, src_0, src_1, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool pnot(vector_bool src, vector_bool mask) {
+  vector_bool dst;
+  asc_not(dst, src, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool psel(vector_bool src_0, vector_bool src_1,
+                                        vector_bool mask) {
+  vector_bool dst;
+  asc_select(dst, src_0, src_1, mask);
+  return dst;
+}
+
+// Keep conversion dispatch on the CCE intrinsic to cover its full type matrix.
+// The trailing controls vary by dtype: part/round, optional rs/part, then mode.
+template <typename U, typename SrcVec, typename... Controls>
+__simd_callee__ inline vec_t<U> vcvt(SrcVec src, vector_bool mask,
+                                     Controls... controls) {
+  vec_t<U> dst;
+  ::vcvt(dst, src, mask, controls...);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vdintlv(SrcVec src_0, SrcVec src_1) {
+  vec_pair<SrcVec> dst;
+  asc_deintlv(dst.v0, dst.v1, src_0, src_1);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vintlv(SrcVec src_0, SrcVec src_1) {
+  vec_pair<SrcVec> dst;
+  asc_intlv(dst.v0, dst.v1, src_0, src_1);
+  return dst;
+}
+
+// -- Binary arithmetic
+// ----------------------------------------------------------
+
+// Vector and scalar RHS operands share the same zeroing/merging adapter.
+// LegalizeSimdMerging supplies dst only for MODE_MERGING calls.
+#define SIMD_INST_DEFINE_BINARY(Op, CApi)                                      \
+  template <typename SrcVec, typename RHS, typename Mode>                      \
+  __simd_callee__ inline SrcVec Op(SrcVec src_0, RHS src_1, vector_bool mask,  \
+                                   Mode) {                                     \
+    SrcVec dst;                                                                \
+    CApi(dst, src_0, src_1, mask);                                             \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename RHS, typename Mode>                      \
+  __simd_callee__ inline SrcVec Op(SrcVec &dst, SrcVec src_0, RHS src_1,       \
+                                   vector_bool mask, Mode) {                   \
+    SrcVec result;                                                             \
+    CApi(result, src_0, src_1, mask);                                          \
+    return merge_masked(dst, result, mask);                                    \
+  }
+
+SIMD_INST_DEFINE_BINARY(vadd, asc_add)
+SIMD_INST_DEFINE_BINARY(vsub, asc_sub)
+SIMD_INST_DEFINE_BINARY(vmul, asc_mul)
+SIMD_INST_DEFINE_BINARY(vdiv, asc_div)
+SIMD_INST_DEFINE_BINARY(vmax, asc_max)
+SIMD_INST_DEFINE_BINARY(vmin, asc_min)
+SIMD_INST_DEFINE_BINARY(vand, asc_and)
+SIMD_INST_DEFINE_BINARY(vor, asc_or)
+SIMD_INST_DEFINE_BINARY(vxor, asc_xor)
+SIMD_INST_DEFINE_BINARY(vshl, asc_shiftleft)
+SIMD_INST_DEFINE_BINARY(vshr, asc_shiftright)
+SIMD_INST_DEFINE_BINARY(vabsdif, asc_abs_sub)
+
+SIMD_INST_DEFINE_BINARY(vadds, asc_add_scalar)
+SIMD_INST_DEFINE_BINARY(vmaxs, asc_max_scalar)
+SIMD_INST_DEFINE_BINARY(vmins, asc_min_scalar)
+SIMD_INST_DEFINE_BINARY(vmuls, asc_mul_scalar)
+SIMD_INST_DEFINE_BINARY(vshls, asc_shiftleft_scalar)
+SIMD_INST_DEFINE_BINARY(vshrs, asc_shiftright_scalar)
+
+#undef SIMD_INST_DEFINE_BINARY
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vaddc(SrcVec src_0, SrcVec src_1, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_add(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+          reinterpret_cast<vector_u32 &>(src_0),
+          reinterpret_cast<vector_u32 &>(src_1), mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vsubc(SrcVec src_0, SrcVec src_1, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_sub(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+          reinterpret_cast<vector_u32 &>(src_0),
+          reinterpret_cast<vector_u32 &>(src_1), mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vaddcs(SrcVec src_0, SrcVec src_1, vector_bool carrysrcp, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_addc(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+           reinterpret_cast<vector_u32 &>(src_0),
+           reinterpret_cast<vector_u32 &>(src_1), carrysrcp, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<vector_bool, SrcVec>
+vsubcs(SrcVec src_0, SrcVec src_1, vector_bool carrysrcp, vector_bool mask) {
+  vec_pair<vector_bool, SrcVec> dst;
+  asc_subc(dst.v0, reinterpret_cast<vector_u32 &>(dst.v1),
+           reinterpret_cast<vector_u32 &>(src_0),
+           reinterpret_cast<vector_u32 &>(src_1), carrysrcp, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline vec_pair<SrcVec> vmull(SrcVec src_0, SrcVec src_1,
+                                              vector_bool mask) {
+  vec_pair<SrcVec> dst;
+  asc_mull(dst.v0, dst.v1, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline void vmula(SrcVec *dst, SrcVec src_0, SrcVec src_1,
+                                  vector_bool mask, Mode mode) {
+  ::vmula(*dst, src_0, src_1, mask, mode);
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline void vmadd(SrcVec *dst, SrcVec src_0, SrcVec src_1,
+                                  vector_bool mask, Mode mode) {
+  ::vmadd(*dst, src_0, src_1, mask, mode);
+}
+
+template <typename SrcVec, typename ScalarT, typename Mode>
+__simd_callee__ inline void vaxpy(SrcVec *dst, SrcVec src, ScalarT scalar,
+                                  vector_bool mask, Mode mode) {
+  SrcVec old_dst = *dst;
+  SrcVec result = old_dst;
+  asc_axpy(result, src, scalar, mask);
+  if constexpr (mode == MODE_ZEROING) {
+    *dst = result;
+  } else {
+    asc_select(*dst, result, old_dst, mask);
+  }
+}
+
+template <typename SrcVec, typename ScalarT, typename Mode>
+__simd_callee__ inline void vaxpy(SrcVec &dst, SrcVec src, ScalarT scalar,
+                                  vector_bool mask, Mode mode) {
+  vaxpy(&dst, src, scalar, mask, mode);
+}
+
+// ============================================================================
+// Precision division matching Ascend DivPrecisionImpl / torch.npu behavior.
+// This intentionally keeps hardware FTZ/special-value behavior and only applies
+// the 0ULP error-correction core.
+// ============================================================================
+
+// Precision f32 division exposed under the historical vdiv_0ulp_ftz_true name.
+template <typename Mode>
+__simd_callee__ inline vector_f32
+vdiv_0ulp_ftz_true(vector_f32 src0, vector_f32 src1, vector_bool mask,
+                   Mode mode) {
+  constexpr uint32_t infNanBound = 0xff800000u;
+  constexpr uint32_t signBitNum = 0x80000000u;
+
+  vector_f32 regNegZero;
+  asc_duplicate_scalar((vector_u32 &)regNegZero, signBitNum, mask);
+
+  vector_f32 z;
+  asc_div(z, src0, src1, mask);
+
+  vector_u32 infNan;
+  asc_or(infNan, (vector_u32 &)z, (vector_u32 &)regNegZero, mask);
+
+  vector_f32 tmpDst = z;
+
+  vector_bool zeroCmp;
+  asc_eq_scalar(zeroCmp, z, 0.0f, mask);
+  vector_bool infNanCmp;
+  asc_ge_scalar(infNanCmp, infNan, infNanBound, mask);
+  asc_or(infNanCmp, infNanCmp, zeroCmp, mask);
+
+  vector_f32 y;
+  asc_mul_scalar(y, src1, -1.0f, mask);
+  vector_f32 r = src0;
+  ::vmula(r, z, y, mask, mode);
+
+  vector_f32 rPre, rNext, zPre, zNext;
+  asc_add_scalar((vector_s32 &)zPre, (vector_s32 &)z, -1, mask);
+  asc_add_scalar((vector_s32 &)zNext, (vector_s32 &)z, 1, mask);
+
+  rPre = src0;
+  rNext = src0;
+  ::vmula(rPre, zPre, y, mask, mode);
+  ::vmula(rNext, zNext, y, mask, mode);
+
+  asc_abs(r, r, mask);
+  asc_abs(rPre, rPre, mask);
+  asc_abs(rNext, rNext, mask);
+
+  vector_bool cmpMaskReg;
+  asc_lt(cmpMaskReg, r, rPre, mask);
+  asc_select(r, r, rPre, cmpMaskReg);
+  asc_select(z, z, zPre, cmpMaskReg);
+
+  asc_lt(cmpMaskReg, rNext, r, mask);
+  asc_select(z, zNext, z, cmpMaskReg);
+
+  vector_f32 dst;
+  asc_select(dst, tmpDst, z, infNanCmp);
+  return dst;
+}
+
+template <typename Mode>
+__simd_callee__ inline vector_f32
+vdiv_0ulp_ftz_true(vector_f32 &dst, vector_f32 src0, vector_f32 src1,
+                   vector_bool mask, Mode mode) {
+  (void)mode;
+  vector_f32 result = vdiv_0ulp_ftz_true(src0, src1, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Unary
+// ----------------------------------------------------------------------
+
+#define SIMD_INST_DEFINE_UNARY(Op, CApi)                                       \
+  template <typename SrcVec, typename Mode>                                    \
+  __simd_callee__ inline SrcVec Op(SrcVec src, vector_bool mask, Mode) {       \
+    SrcVec dst;                                                                \
+    CApi(dst, src, mask);                                                      \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename Mode>                                    \
+  __simd_callee__ inline SrcVec Op(SrcVec &dst, SrcVec src, vector_bool mask,  \
+                                   Mode) {                                     \
+    SrcVec result;                                                             \
+    CApi(result, src, mask);                                                   \
+    return merge_masked(dst, result, mask);                                    \
+  }
+
+SIMD_INST_DEFINE_UNARY(vln, asc_ln)
+SIMD_INST_DEFINE_UNARY(vsqrt, asc_sqrt)
+SIMD_INST_DEFINE_UNARY(vabs, asc_abs)
+SIMD_INST_DEFINE_UNARY(vneg, asc_neg)
+SIMD_INST_DEFINE_UNARY(vrelu, asc_relu)
+SIMD_INST_DEFINE_UNARY(vnot, asc_not)
+SIMD_INST_DEFINE_UNARY(vexp, asc_exp)
+
+#undef SIMD_INST_DEFINE_UNARY
+
+template <typename SrcVec, typename ScalarT>
+__simd_callee__ inline SrcVec vlrelu(SrcVec src, ScalarT alpha,
+                                     vector_bool mask) {
+  SrcVec dst;
+  asc_leakyrelu(dst, src, alpha, mask);
+  return dst;
+}
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vprelu(SrcVec src_0, SrcVec src_1,
+                                     vector_bool mask) {
+  SrcVec dst;
+  asc_prelu(dst, src_0, src_1, mask);
+  return dst;
+}
+
+// ============================================================================
+// SFU precision wrappers.  Naming convention: <op>_<N>ulp_ftz_<mode> maps 1:1
+// to the CANN PRECISION_<N>ULP_FTZ_<mode> algorithm tiers
+// (kernel_reg_compute_utils.h):
+//   vdiv_0ulp_ftz_true    = DivAlgo::PRECISION_0ULP_FTZ_TRUE (DivPrecisionImpl)
+//   vexp_1ulp_ftz_false   = ExpAlgo::PRECISION_1ULP_FTZ_FALSE  (ExpPrecision)
+//   vln_1ulp_ftz_false    = LnAlgo::PRECISION_1ULP_FTZ_FALSE
+//   vsqrt_0ulp_ftz_false  = SqrtAlgo::PRECISION_0ULP_FTZ_FALSE
+//   (SqrtFastInverseImpl)
+// FTZ_FALSE wrappers preserve subnormal inputs/outputs that the hardware SFU
+// flushes to zero. Selected per op via the `precision='ftz_false'`
+// kwarg (see codegen_ascend.cc). Structurally identical to the CANN 9.1.0
+// precision sub-paths (ExpPrecision / ln / SqrtPrecision scale-unscale);
+// these are full-vector costs applied to every lane, so keep the default off.
+// ============================================================================
+
+// vexp FTZ_FALSE: normal outputs pass through; outputs that would land in the
+// subnormal range are computed as (e^(x/2))^2 so the SFU input stays normal.
+// Self-consistent at x < -174.7: e^(x/2) itself is flushed to 0, squaring
+// yields 0, and the true e^x < 2^-252 correctly rounds to 0.
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vexp_1ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                  Mode mode) {
+  constexpr float kMaxSubnormal =
+      1.1754942e-38f; // largest subnormal (2^-126 - 2^-149)
+  SrcVec z, t, half;
+  vector_bool m;
+  asc_exp(z, src, mask);                    // SFU initial value
+  asc_le_scalar(m, z, kMaxSubnormal, mask); // output would be subnormal?
+  asc_mul_scalar(half, src, 0.5f, mask);
+  asc_exp(t, half, mask); // e^(x/2): stays in normal range
+  asc_mul(t, t, t, mask);
+  SrcVec dst;
+  asc_select(dst, t, z, m);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vexp_1ulp_ftz_false(SrcVec &dst, SrcVec src,
+                                                  vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vexp_1ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// vln FTZ_FALSE: positive subnormal inputs are scaled by 2^23 before VLN and
+// compensated by -ln(2^23) (the scaled value is exact: subnormal mantissa
+// shifted into the normal range). Other inputs keep hardware semantics
+// (0 -> -inf, negative -> NaN).
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vln_1ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                 Mode mode) {
+  // 1.1754944e-38f rounds to 2^-126 (smallest normal), so the
+  // `src < kMinNormal` test below is exactly the subnormal-input test.
+  constexpr float kMinNormal = 1.1754944e-38f;   // 2^-126, smallest normal
+  constexpr float kLn2p23 = 15.942385152878742f; // ln(2^23)
+  SrcVec z, t, scaled;
+  vector_bool sub, pos, m;
+  asc_ln(z, src, mask);                      // hardware path
+  asc_lt_scalar(sub, src, kMinNormal, mask); // subnormal magnitude
+  asc_gt_scalar(pos, src, 0.0f, mask);       // positive only
+  asc_and(m, sub, pos, mask);
+  asc_mul_scalar(scaled, src, 8388608.0f, mask); // 2^23
+  asc_ln(t, scaled, mask);
+  asc_add_scalar(t, t, -kLn2p23, mask);
+  SrcVec dst;
+  asc_select(dst, t, z, m);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vln_1ulp_ftz_false(SrcVec &dst, SrcVec src,
+                                                 vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vln_1ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// vsqrt FTZ_FALSE: replica of CANN 9.1.0 SqrtFastInverseImpl
+// (PRECISION_0ULP_FTZ_FALSE / FAST_INVERSE), chosen over the 1ULP_FTZ_FALSE
+// scale/unscale variant because the latter mis-rounds 0x007fffff to +0.
+// Inputs < 1 are scaled by 2^24 so the chain stays in the normal range,
+// then unscaled by 2^-12; a 1/sqrt initial value plus Newton and a second
+// residual correction gives correct rounding; +-0 and +inf pass through.
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vsqrt_0ulp_ftz_false(SrcVec src, vector_bool mask,
+                                                   Mode mode) {
+  constexpr float kOne = 1.0f;
+  constexpr float kHalf = 0.5f;
+  constexpr float kScaleUp = 16777216.0f;     // 2^24
+  constexpr float kScaleDn = 0.000244140625f; // 2^-12
+  constexpr float kPosInf = __builtin_inff(); // true +infinity
+  SrcVec b, scaled, one, tmp, err, res, x;
+  vector_bool p, isZero, isInf, special;
+  asc_lt_scalar(p, src, kOne, mask); // scale inputs < 1 up
+  asc_mul_scalar(scaled, src, kScaleUp, mask);
+  asc_select(b, scaled, src, p);
+  asc_duplicate_scalar(one, kOne, mask);
+  asc_sqrt(tmp, b, mask);
+  asc_div(x, one, tmp, mask); // 1/sqrt(b) initial value
+  asc_mul_scalar(tmp, x, -kOne, mask);
+  asc_mul(err, x, b, mask);
+  ::vmula(one, err, tmp, mask, mode); // first Newton step
+  asc_mul_scalar(tmp, x, kHalf, mask);
+  ::vmula(x, one, tmp, mask, mode);
+  asc_mul(res, x, b, mask);
+  asc_mul_scalar(tmp, res, -kOne, mask);
+  err = b;
+  ::vmula(err, res, tmp, mask, mode); // second residual correction
+  asc_mul_scalar(tmp, x, kHalf, mask);
+  asc_madd(tmp, err, res, mask);
+  asc_mul_scalar(scaled, tmp, kScaleDn, mask);
+  asc_select(tmp, scaled, tmp, p);          // unscale only scaled inputs
+  asc_eq_scalar(isZero, src, 0.0f, mask);   // +-0 pass through
+  asc_eq_scalar(isInf, src, kPosInf, mask); // +inf pass through
+  asc_or(special, isZero, isInf, mask);
+  SrcVec dst;
+  asc_select(dst, src, tmp, special); // special ? src : tmp
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec
+vsqrt_0ulp_ftz_false(SrcVec &dst, SrcVec src, vector_bool mask, Mode mode) {
+  (void)mode;
+  SrcVec result = vsqrt_0ulp_ftz_false(src, mask, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Cross-lane reductions
+// ------------------------------------------------------
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcpadd(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_pair_reduce_sum(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline widen_vec_t<SrcVec> vcadd(SrcVec src, vector_bool mask,
+                                                 Mode mode) {
+  widen_vec_t<SrcVec> dst;
+  asc_reduce_sum(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline widen_vec_t<SrcVec>
+vcadd(widen_vec_t<SrcVec> &dst, SrcVec src, vector_bool mask, Mode mode) {
+  (void)mode;
+  using DstVec = widen_vec_t<SrcVec>;
+  DstVec result;
+  asc_reduce_sum(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<DstVec>(PAT_VL1));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmax(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_max(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmax(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Mode mode) {
+  (void)mode;
+  SrcVec result;
+  asc_reduce_max(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<SrcVec>(PAT_VL2));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmin(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_min(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcmin(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Mode mode) {
+  (void)mode;
+  SrcVec result;
+  asc_reduce_min(result, src, mask);
+  return merge_masked(dst, result, reduction_result_mask<SrcVec>(PAT_VL2));
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgadd(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_sum_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgmax(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_max_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vcgmin(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_reduce_min_datablock(dst, src, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename Mode>
+__simd_callee__ inline SrcVec vsqz(SrcVec src, vector_bool mask, Mode mode) {
+  SrcVec dst;
+  asc_squeeze(dst, src, mask);
+  return dst;
+}
+
+// vusqz: per-lane exclusive prefix count of mask; merge-mode needs pre-zeroed
+// Vd via vdup (a `{}` init lowers to a BUILD_VECTOR the backend rejects).
+template <typename T> __simd_callee__ inline vec_t<T> vusqz(vector_bool mask) {
+  vec_t<T> dst;
+  asc_duplicate_scalar(dst, static_cast<T>(0), mask);
+  asc_unsqueeze(dst, mask);
+  return dst;
+}
+
+__simd_callee__ inline vector_bool update_mask_b8(uint32_t value) {
+  return asc_update_mask_b8(value);
+}
+
+__simd_callee__ inline vector_bool update_mask_b16(uint32_t value) {
+  return asc_update_mask_b16(value);
+}
+
+__simd_callee__ inline vector_bool update_mask_b32(uint32_t value) {
+  return asc_update_mask_b32(value);
+}
+
+template <typename Part>
+__simd_callee__ inline vector_bool ppack(vector_bool src, Part part) {
+  vector_bool dst;
+  if constexpr (part == HIGHER) {
+    asc_pack_to_high(dst, src);
+  } else {
+    asc_pack_to_low(dst, src);
+  }
+  return dst;
+}
+
+template <typename Part>
+__simd_callee__ inline vector_bool punpack(vector_bool src, Part part) {
+  vector_bool dst;
+  if constexpr (part == HIGHER) {
+    asc_unpack_upper(dst, src);
+  } else {
+    asc_unpack_lower(dst, src);
+  }
+  return dst;
+}
+
+#define TL_SIMD_PINTLV_IMPL(WIDTH)                                             \
+  __simd_callee__ inline vec_pair<vector_bool> pintlv_##WIDTH(                 \
+      vector_bool src_0, vector_bool src_1) {                                  \
+    vec_pair<vector_bool> dst;                                                 \
+    asc_intlv_##WIDTH(dst.v0, dst.v1, src_0, src_1);                           \
+    return dst;                                                                \
+  }                                                                            \
+  __simd_callee__ inline vec_pair<vector_bool> pdintlv_##WIDTH(                \
+      vector_bool src_0, vector_bool src_1) {                                  \
+    vec_pair<vector_bool> dst;                                                 \
+    asc_deintlv_##WIDTH(dst.v0, dst.v1, src_0, src_1);                         \
+    return dst;                                                                \
+  }
+
+TL_SIMD_PINTLV_IMPL(b8)
+TL_SIMD_PINTLV_IMPL(b16)
+TL_SIMD_PINTLV_IMPL(b32)
+#undef TL_SIMD_PINTLV_IMPL
+
+template <typename Bin>
+__simd_callee__ inline void dhistv2(vector_u16 *dst, vector_u8 src,
+                                    vector_bool mask, Bin bin) {
+  if constexpr (bin == Bin_N0) {
+    asc_frequency_histogram_bin0(*dst, src, mask);
+  } else {
+    asc_frequency_histogram_bin1(*dst, src, mask);
+  }
+}
+
+template <typename Bin>
+__simd_callee__ inline void chistv2(vector_u16 *dst, vector_u8 src,
+                                    vector_bool mask, Bin bin) {
+  if constexpr (bin == Bin_N0) {
+    asc_cumulative_histogram_bin0(*dst, src, mask);
+  } else {
+    asc_cumulative_histogram_bin1(*dst, src, mask);
+  }
+}
+
+// -- Index ramp / compare
+// ------------------------------------------------------------
+
+// index ramp: T = int32_t / float / ...; returns dst[lane] = index (+/-) lane
+template <typename T, typename Order>
+__simd_callee__ inline vec_t<T> vci(T index, Order order) {
+  vec_t<T> dst;
+  if constexpr (order == INC_ORDER) {
+    asc_arange(dst, index);
+  } else {
+    asc_arange_descend(dst, index);
+  }
+  return dst;
+}
+
+#define SIMD_INST_DEFINE_COMPARE(OP)                                           \
+  template <typename SrcVec>                                                   \
+  __simd_callee__ inline vector_bool vcmp_##OP(SrcVec src_0, SrcVec src_1,     \
+                                               vector_bool mask) {             \
+    vector_bool dst;                                                           \
+    asc_##OP(dst, src_0, src_1, mask);                                         \
+    return dst;                                                                \
+  }                                                                            \
+  template <typename SrcVec, typename ScalarT>                                 \
+  __simd_callee__ inline vector_bool vcmps_##OP(SrcVec src, ScalarT scalar,    \
+                                                vector_bool mask) {            \
+    vector_bool dst;                                                           \
+    asc_##OP##_scalar(dst, src, scalar, mask);                                 \
+    return dst;                                                                \
+  }
+SIMD_INST_DEFINE_COMPARE(eq)
+SIMD_INST_DEFINE_COMPARE(ne)
+SIMD_INST_DEFINE_COMPARE(gt)
+SIMD_INST_DEFINE_COMPARE(ge)
+SIMD_INST_DEFINE_COMPARE(lt)
+SIMD_INST_DEFINE_COMPARE(le)
+#undef SIMD_INST_DEFINE_COMPARE
+
+// -- Broadcast
+// ------------------------------------------------------------------
+
+// scalar broadcast: T = float / half / int32_t / ...
+template <typename T, typename Mode>
+__simd_callee__ inline vec_t<T> vdup(T src, vector_bool mask, Mode mode) {
+  vec_t<T> dst;
+  asc_duplicate_scalar(dst, src, mask);
+  return dst;
+}
+
+template <typename T, typename Mode>
+__simd_callee__ inline vec_t<T> vdup(vec_t<T> &dst, T src, vector_bool mask,
+                                     Mode mode) {
+  (void)mode;
+  vec_t<T> result;
+  asc_duplicate_scalar(result, src, mask);
+  return merge_masked(dst, result, mask);
+}
+
+template <typename SrcVec, typename Pos, typename Mode>
+__simd_callee__ inline SrcVec vdupv(SrcVec src, vector_bool mask, Pos pos,
+                                    Mode mode) {
+  SrcVec dst;
+  if constexpr (pos == POS_LOWEST) {
+    asc_duplicate(dst, src, mask);
+  } else {
+    asc_duplicate_highest(dst, src, mask);
+  }
+  return dst;
+}
+
+template <typename SrcVec, typename Pos, typename Mode>
+__simd_callee__ inline SrcVec vdupv(SrcVec &dst, SrcVec src, vector_bool mask,
+                                    Pos pos, Mode mode) {
+  (void)mode;
+  SrcVec result = vdupv(src, mask, pos, MODE_ZEROING);
+  return merge_masked(dst, result, mask);
+}
+
+// -- Select
+// ---------------------------------------------------------------------
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vsel(SrcVec src_0, SrcVec src_1,
+                                   vector_bool mask) {
+  SrcVec dst;
+  asc_select(dst, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename SrcVec, typename IdxVec>
+__simd_callee__ inline SrcVec vselr(SrcVec src, IdxVec idx) {
+  SrcVec dst;
+  asc_gather(dst, src, idx);
+  return dst;
+}
+
+// -- Exponential difference
+// -----------------------------------------------------
+
+template <typename SrcVec>
+__simd_callee__ inline SrcVec vexpdif(SrcVec src_0, SrcVec src_1,
+                                      vector_bool mask) {
+  SrcVec dst;
+  asc_exp_sub(dst, src_0, src_1, mask);
+  return dst;
+}
+
+template <typename U, typename SrcVec, typename Part>
+__simd_callee__ inline vec_t<U> vpack(SrcVec src, Part part) {
+  vec_t<U> dst;
+  if constexpr (part == HIGHER) {
+    asc_pack_to_high(dst, src);
+  } else {
+    asc_pack_to_low(dst, src);
+  }
+  return dst;
+}
+
+template <typename SrcVec, typename Part>
+__simd_callee__ inline widen_vec_t<SrcVec> vunpack(SrcVec src, Part part) {
+  widen_vec_t<SrcVec> dst;
+  if constexpr (part == HIGHER) {
+    asc_unpack_upper(dst, src);
+  } else {
+    asc_unpack_lower(dst, src);
+  }
+  return dst;
+}
+
+template <typename T>
+__simd_callee__ inline void vsstb(vec_t<T> src, __ubuf__ T *base,
+                                  int32_t stride, vector_bool mask) {
+  asc_storealign(base, src, static_cast<uint16_t>(stride >> 16),
+                 static_cast<uint16_t>(stride), mask);
+}
+
+template <typename T, typename Post>
+__simd_callee__ inline __ubuf__ T *vsstb(vec_t<T> src, __ubuf__ T *base,
+                                         int32_t stride, vector_bool mask,
+                                         Post post) {
+  asc_storealign_postupdate(base, src, static_cast<uint16_t>(stride >> 16),
+                            static_cast<uint16_t>(stride), mask);
+  return base;
+}
+
+// Register stores. One entry per asc_storealign* distribution; the element
+// width (B8/B16/B32) is carried by T, so the width-suffixed dist names
+// collapse onto one function per family. Mirrors the vlds_* / plds_* split.
+template <typename T>
+__simd_callee__ inline void vsts_norm(vec_t<T> data, __ubuf__ T *base,
+                                      int32_t offset, vector_bool mask) {
+  asc_storealign(base, data, offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_1st(vec_t<T> data, __ubuf__ T *base,
+                                     int32_t offset, vector_bool mask) {
+  asc_storealign_1st(base, data, offset);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_b16(vec_t<T> data, __ubuf__ T *base,
+                                          int32_t offset, vector_bool mask) {
+  asc_storealign_pack((__ubuf__ uint16_t *)base,
+                      reinterpret_cast<vector_uint16_t &>(data), offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_b32(vec_t<T> data, __ubuf__ T *base,
+                                          int32_t offset, vector_bool mask) {
+  asc_storealign_pack((__ubuf__ uint32_t *)base,
+                      reinterpret_cast<vector_uint32_t &>(data), offset, mask);
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_pack_quarter(vec_t<T> data, __ubuf__ T *base,
+                                              int32_t offset,
+                                              vector_bool mask) {
+  if constexpr (std::is_same<T, int32_t>::value ||
+                std::is_same<T, uint32_t>::value ||
+                std::is_same<T, float>::value) {
+    asc_storealign_pack_quarter(base, data, offset, mask);
+  } else if constexpr (std::is_same<T, float8_e4m3_t>::value ||
+                       std::is_same<T, float8_e5m2_t>::value ||
+                       std::is_same<T, float4_e2m1x2_t>::value ||
+                       std::is_same<T, float4_e1m2x2_t>::value ||
+                       std::is_same<T, uint8_t>::value ||
+                       std::is_same<T, int8_t>::value) {
+    asc_storealign_pack_quarter((__ubuf__ uint32_t *)base, (vector_u32 &)data,
+                                offset, mask);
+  }
+}
+
+template <typename T>
+__simd_callee__ inline void vsts_intlv(vec_t<T> data, __ubuf__ T *base,
+                                       int32_t offset, vector_bool mask) {
+  asc_storealign_intlv(base, data, offset, mask);
+}
+
+template <typename T> __simd_callee__ inline void mem_bar(T mem_type) {
+  ::asc_mem_bar(mem_type);
+}
+
+template <typename T>
+__simd_callee__ inline void vst_x2(vec_t<T> src0, vec_t<T> src1,
+                                   __ubuf__ T *base) {
+  if constexpr (std::is_same<T, float>::value) {
+    asc_storealign_intlv(reinterpret_cast<__ubuf__ uint32_t *>(base),
+                         reinterpret_cast<vector_u32 &>(src0),
+                         reinterpret_cast<vector_u32 &>(src1));
+  } else {
+    asc_storealign_intlv(base, src0, src1);
+  }
+}
+
+} // namespace cce_simd
+
 __simd_vf__ inline void swiglu_backward_kernel_asc_kernel_simd_vf_0(__ubuf__ uint8_t* buf_dyn_shmem, int32_t x_sf_ub_version_counter_1, float clamp_value, float valid_token_f32, float effective_weight, float routed_scaling_factor, int32_t row) {
   vector_f32 weight_acc;
   vector_f32 residual;
@@ -17,189 +1079,189 @@ __simd_vf__ inline void swiglu_backward_kernel_asc_kernel_simd_vf_0(__ubuf__ uin
   vector_f32 inverse_1;
   vector_f32 residual_inv_1;
   for (int32_t scale_vector = 0; scale_vector < 2; ++scale_vector) {
-    auto value = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 128) + (scale_vector * 64)) + 39936)])), 0);
-    auto value_1 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 128) + (scale_vector * 64)) + 40192)])), 0);
-    auto v = simd_inst::vintlv(value, value);
-    auto v_1 = simd_inst::vintlv(v.v0, v.v0);
-    auto v_2 = simd_inst::vintlv(v.v1, v.v1);
+    auto value = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 128) + (scale_vector * 64)) + 39936)])), 0);
+    auto value_1 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 128) + (scale_vector * 64)) + 40192)])), 0);
+    auto v = cce_simd::vintlv(value, value);
+    auto v_1 = cce_simd::vintlv(v.v0, v.v0);
+    auto v_2 = cce_simd::vintlv(v.v1, v.v1);
     vector_bool v_3 = asc_create_mask_b32(PAT_ALL);
-    simd_inst::vsts_norm(v_1.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 38912)])), 0, v_3);
-    simd_inst::vsts_norm(v_1.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 38976)])), 0, v_3);
-    simd_inst::vsts_norm(v_2.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39040)])), 0, v_3);
-    simd_inst::vsts_norm(v_2.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39104)])), 0, v_3);
-    auto v_4 = simd_inst::vintlv(value_1, value_1);
-    auto v_5 = simd_inst::vintlv(v_4.v0, v_4.v0);
-    auto v_6 = simd_inst::vintlv(v_4.v1, v_4.v1);
-    simd_inst::vsts_norm(v_5.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39424)])), 0, v_3);
-    simd_inst::vsts_norm(v_5.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39488)])), 0, v_3);
-    simd_inst::vsts_norm(v_6.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39552)])), 0, v_3);
-    simd_inst::vsts_norm(v_6.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39616)])), 0, v_3);
+    cce_simd::vsts_norm(v_1.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 38912)])), 0, v_3);
+    cce_simd::vsts_norm(v_1.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 38976)])), 0, v_3);
+    cce_simd::vsts_norm(v_2.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39040)])), 0, v_3);
+    cce_simd::vsts_norm(v_2.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39104)])), 0, v_3);
+    auto v_4 = cce_simd::vintlv(value_1, value_1);
+    auto v_5 = cce_simd::vintlv(v_4.v0, v_4.v0);
+    auto v_6 = cce_simd::vintlv(v_4.v1, v_4.v1);
+    cce_simd::vsts_norm(v_5.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39424)])), 0, v_3);
+    cce_simd::vsts_norm(v_5.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39488)])), 0, v_3);
+    cce_simd::vsts_norm(v_6.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39552)])), 0, v_3);
+    cce_simd::vsts_norm(v_6.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((scale_vector * 256) + 39616)])), 0, v_3);
   }
-  simd_inst::mem_bar(VST_VLD);
+  cce_simd::mem_bar(VST_VLD);
   vector_bool v_7 = asc_create_mask_b32(PAT_ALL);
-  auto a = simd_inst::vdup<float>(float(0x1p+0f/*1.000000e+00*/), v_7, MODE_ZEROING);
-  auto zeros = simd_inst::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v_7, MODE_ZEROING);
+  auto a = cce_simd::vdup<float>(float(0x1p+0f/*1.000000e+00*/), v_7, MODE_ZEROING);
+  auto zeros = cce_simd::vdup<float>(float(0x0p+0f/*0.000000e+00*/), v_7, MODE_ZEROING);
   weight_acc = zeros;
   for (int32_t vector = 0; vector < 64; ++vector) {
-    auto x_scale = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 8) + 38912)])), 0);
-    auto y_scale = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 8) + 39424)])), 0);
+    auto x_scale = cce_simd::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 8) + 38912)])), 0);
+    auto y_scale = cce_simd::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 8) + 39424)])), 0);
     vector_bool v_8 = asc_create_mask_b8(PAT_ALL);
-    auto x_raw = simd_inst::vcvt<float>(simd_inst::vlds_unpack4<float8_e4m3_t>((__ubuf__ float8_e4m3_t*)(&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 114688)])), 0), v_8, PART_P0, MODE_ZEROING);
-    auto y_raw = simd_inst::vcvt<float>(simd_inst::vlds_unpack4<float8_e4m3_t>((__ubuf__ float8_e4m3_t*)(&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 122880)])), 0), v_8, PART_P0, MODE_ZEROING);
-    auto x_value = simd_inst::vmul(x_raw, x_scale, v_7, MODE_ZEROING);
-    auto y_value = simd_inst::vmul(y_raw, y_scale, v_7, MODE_ZEROING);
-    auto grad = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64))])), 0);
-    auto is_clamped_x = simd_inst::vcmps_gt(x_value, clamp_value, v_7);
-    auto is_clamped_y = simd_inst::vcmps_gt(simd_inst::vabs(y_value, v_7, MODE_ZEROING), clamp_value, v_7);
-    auto a_1 = simd_inst::vmins(x_value, clamp_value, v_7, MODE_ZEROING);
-    auto y_compute_value = simd_inst::vmins(simd_inst::vmaxs(y_value, (clamp_value * float(-0x1p+0f/*-1.000000e+00*/)), v_7, MODE_ZEROING), clamp_value, v_7, MODE_ZEROING);
-    auto b = simd_inst::vadds(simd_inst::vexpdif(zeros, a_1, v_7), float(0x1p+0f/*1.000000e+00*/), v_7, MODE_ZEROING);
-    auto z = simd_inst::vdiv(a, b, v_7, MODE_ZEROING);
-    auto neg_b = simd_inst::vneg(b, v_7, MODE_ZEROING);
+    auto x_raw = cce_simd::vcvt<float>(cce_simd::vlds_unpack4<float8_e4m3_t>((__ubuf__ float8_e4m3_t*)(&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 114688)])), 0), v_8, PART_P0, MODE_ZEROING);
+    auto y_raw = cce_simd::vcvt<float>(cce_simd::vlds_unpack4<float8_e4m3_t>((__ubuf__ float8_e4m3_t*)(&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 122880)])), 0), v_8, PART_P0, MODE_ZEROING);
+    auto x_value = cce_simd::vmul(x_raw, x_scale, v_7, MODE_ZEROING);
+    auto y_value = cce_simd::vmul(y_raw, y_scale, v_7, MODE_ZEROING);
+    auto grad = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64))])), 0);
+    auto is_clamped_x = cce_simd::vcmps_gt(x_value, clamp_value, v_7);
+    auto is_clamped_y = cce_simd::vcmps_gt(cce_simd::vabs(y_value, v_7, MODE_ZEROING), clamp_value, v_7);
+    auto a_1 = cce_simd::vmins(x_value, clamp_value, v_7, MODE_ZEROING);
+    auto y_compute_value = cce_simd::vmins(cce_simd::vmaxs(y_value, (clamp_value * float(-0x1p+0f/*-1.000000e+00*/)), v_7, MODE_ZEROING), clamp_value, v_7, MODE_ZEROING);
+    auto b = cce_simd::vadds(cce_simd::vexpdif(zeros, a_1, v_7), float(0x1p+0f/*1.000000e+00*/), v_7, MODE_ZEROING);
+    auto z = cce_simd::vdiv(a, b, v_7, MODE_ZEROING);
+    auto neg_b = cce_simd::vneg(b, v_7, MODE_ZEROING);
     residual = a;
-    simd_inst::vmula((&(residual)), z, neg_b, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(residual)), z, neg_b, v_7, MODE_ZEROING);
     auto residual_bits = (*(vector_s32 *)(&(residual)));
-    auto sign_mask = simd_inst::vshrs(residual_bits, 31, v_7, MODE_ZEROING);
-    auto use_bits_minus = simd_inst::vcmps_lt(residual_bits, 0, v_7);
-    auto delta = simd_inst::vor(sign_mask, simd_inst::vdup<int32_t>(1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-      vector_s32 v_ = simd_inst::vadd((*(vector_s32 *)(&(z))), delta, v_7, MODE_ZEROING);
+    auto sign_mask = cce_simd::vshrs(residual_bits, 31, v_7, MODE_ZEROING);
+    auto use_bits_minus = cce_simd::vcmps_lt(residual_bits, 0, v_7);
+    auto delta = cce_simd::vor(sign_mask, cce_simd::vdup<int32_t>(1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+      vector_s32 v_ = cce_simd::vadd((*(vector_s32 *)(&(z))), delta, v_7, MODE_ZEROING);
     auto adjacent = (*(vector_f32 *)(&(v_)));
     adjacent_residual = a;
-    simd_inst::vmula((&(adjacent_residual)), adjacent, neg_b, v_7, MODE_ZEROING);
-    auto residual_sum = simd_inst::vadd(residual, adjacent_residual, v_7, MODE_ZEROING);
-    auto take_bits_plus = simd_inst::vcmps_gt(residual_sum, float(0x0p+0f/*0.000000e+00*/), v_7);
-    auto is_nonzero = simd_inst::vcmps_ne(z, float(0x0p+0f/*0.000000e+00*/), v_7);
-    auto take_adjacent = simd_inst::pxor(take_bits_plus, use_bits_minus, is_nonzero);
-    auto sigmoid = simd_inst::vsel(adjacent, z, take_adjacent);
-    auto z_1 = simd_inst::vdiv(a_1, b, v_7, MODE_ZEROING);
-    auto y = simd_inst::vneg(b, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(adjacent_residual)), adjacent, neg_b, v_7, MODE_ZEROING);
+    auto residual_sum = cce_simd::vadd(residual, adjacent_residual, v_7, MODE_ZEROING);
+    auto take_bits_plus = cce_simd::vcmps_gt(residual_sum, float(0x0p+0f/*0.000000e+00*/), v_7);
+    auto is_nonzero = cce_simd::vcmps_ne(z, float(0x0p+0f/*0.000000e+00*/), v_7);
+    auto take_adjacent = cce_simd::pxor(take_bits_plus, use_bits_minus, is_nonzero);
+    auto sigmoid = cce_simd::vsel(adjacent, z, take_adjacent);
+    auto z_1 = cce_simd::vdiv(a_1, b, v_7, MODE_ZEROING);
+    auto y = cce_simd::vneg(b, v_7, MODE_ZEROING);
     r = a_1;
-    simd_inst::vmula((&(r)), z_1, y, v_7, MODE_ZEROING);
-      vector_s32 v__1 = simd_inst::vadds((*(vector_s32 *)(&(z_1))), -1, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(r)), z_1, y, v_7, MODE_ZEROING);
+      vector_s32 v__1 = cce_simd::vadds((*(vector_s32 *)(&(z_1))), -1, v_7, MODE_ZEROING);
     auto z_pre = (*(vector_f32 *)(&(v__1)));
-      vector_s32 v__2 = simd_inst::vadds((*(vector_s32 *)(&(z_1))), 1, v_7, MODE_ZEROING);
+      vector_s32 v__2 = cce_simd::vadds((*(vector_s32 *)(&(z_1))), 1, v_7, MODE_ZEROING);
     auto z_next = (*(vector_f32 *)(&(v__2)));
     r_pre = a_1;
-    simd_inst::vmula((&(r_pre)), z_pre, y, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(r_pre)), z_pre, y, v_7, MODE_ZEROING);
     r_next = a_1;
-    simd_inst::vmula((&(r_next)), z_next, y, v_7, MODE_ZEROING);
-    r = simd_inst::vabs(r, v_7, MODE_ZEROING);
-    r_pre = simd_inst::vabs(r_pre, v_7, MODE_ZEROING);
-    r_next = simd_inst::vabs(r_next, v_7, MODE_ZEROING);
-    auto take_pre = simd_inst::vcmp_le(r_pre, r, v_7);
-    auto best_r = simd_inst::vsel(r_pre, r, take_pre);
-    auto best_z = simd_inst::vsel(z_pre, z_1, take_pre);
-    auto take_next = simd_inst::vcmp_lt(r_next, best_r, v_7);
-    auto corrected = simd_inst::vsel(z_next, best_z, take_next);
-    auto is_zero = simd_inst::vcmps_eq(z_1, float(0x0p+0f/*0.000000e+00*/), v_7);
-    auto act_value = simd_inst::vmul(simd_inst::vsel(z_1, corrected, is_zero), y_compute_value, v_7, MODE_ZEROING);
-    auto weight_contribution = simd_inst::vmul(grad, act_value, v_7, MODE_ZEROING);
-    auto weight_value = simd_inst::vmuls(weight_contribution, valid_token_f32, v_7, MODE_ZEROING);
-    weight_acc = simd_inst::vadd(weight_acc, weight_value, v_7, MODE_ZEROING);
-    auto grad_ws = simd_inst::vmul(simd_inst::vmuls(grad, effective_weight, v_7, MODE_ZEROING), sigmoid, v_7, MODE_ZEROING);
-    auto inner = simd_inst::vadd(a, simd_inst::vmul(a_1, simd_inst::vsub(a, sigmoid, v_7, MODE_ZEROING), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    auto x_grad_unclamped = simd_inst::vmul(simd_inst::vmul(grad_ws, y_compute_value, v_7, MODE_ZEROING), inner, v_7, MODE_ZEROING);
-    auto y_grad_unclamped = simd_inst::vmul(grad_ws, a_1, v_7, MODE_ZEROING);
-    auto x_grad_value = simd_inst::vsel(zeros, x_grad_unclamped, is_clamped_x);
-    auto y_grad_value = simd_inst::vsel(zeros, y_grad_unclamped, is_clamped_y);
-    simd_inst::vsts_norm(x_grad_value, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 64) + 16384)])), 0, v_7);
-    simd_inst::vsts_norm(y_grad_value, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 64) + 20480)])), 0, v_7);
-    auto act_out_value = simd_inst::vmuls(act_value, effective_weight, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(r_next)), z_next, y, v_7, MODE_ZEROING);
+    r = cce_simd::vabs(r, v_7, MODE_ZEROING);
+    r_pre = cce_simd::vabs(r_pre, v_7, MODE_ZEROING);
+    r_next = cce_simd::vabs(r_next, v_7, MODE_ZEROING);
+    auto take_pre = cce_simd::vcmp_le(r_pre, r, v_7);
+    auto best_r = cce_simd::vsel(r_pre, r, take_pre);
+    auto best_z = cce_simd::vsel(z_pre, z_1, take_pre);
+    auto take_next = cce_simd::vcmp_lt(r_next, best_r, v_7);
+    auto corrected = cce_simd::vsel(z_next, best_z, take_next);
+    auto is_zero = cce_simd::vcmps_eq(z_1, float(0x0p+0f/*0.000000e+00*/), v_7);
+    auto act_value = cce_simd::vmul(cce_simd::vsel(z_1, corrected, is_zero), y_compute_value, v_7, MODE_ZEROING);
+    auto weight_contribution = cce_simd::vmul(grad, act_value, v_7, MODE_ZEROING);
+    auto weight_value = cce_simd::vmuls(weight_contribution, valid_token_f32, v_7, MODE_ZEROING);
+    weight_acc = cce_simd::vadd(weight_acc, weight_value, v_7, MODE_ZEROING);
+    auto grad_ws = cce_simd::vmul(cce_simd::vmuls(grad, effective_weight, v_7, MODE_ZEROING), sigmoid, v_7, MODE_ZEROING);
+    auto inner = cce_simd::vadd(a, cce_simd::vmul(a_1, cce_simd::vsub(a, sigmoid, v_7, MODE_ZEROING), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto x_grad_unclamped = cce_simd::vmul(cce_simd::vmul(grad_ws, y_compute_value, v_7, MODE_ZEROING), inner, v_7, MODE_ZEROING);
+    auto y_grad_unclamped = cce_simd::vmul(grad_ws, a_1, v_7, MODE_ZEROING);
+    auto x_grad_value = cce_simd::vsel(zeros, x_grad_unclamped, is_clamped_x);
+    auto y_grad_value = cce_simd::vsel(zeros, y_grad_unclamped, is_clamped_y);
+    cce_simd::vsts_norm(x_grad_value, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 64) + 16384)])), 0, v_7);
+    cce_simd::vsts_norm(y_grad_value, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector * 64) + 20480)])), 0, v_7);
+    auto act_out_value = cce_simd::vmuls(act_value, effective_weight, v_7, MODE_ZEROING);
     vector_bool v_9 = asc_create_mask_b16(PAT_ALL);
-    simd_inst::vsts_pack_b32(simd_inst::vcvt<bfloat16_t>(act_out_value, v_9, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 49152)])), 0, v_9);
+    cce_simd::vsts_pack_b32(cce_simd::vcvt<bfloat16_t>(act_out_value, v_9, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector * 64)) + 49152)])), 0, v_9);
   }
   vector_bool one_mask = asc_create_mask_b32(PAT_VL1);
-  auto reduced_weight_sum = simd_inst::vcadd(weight_acc, v_7, MODE_ZEROING);
-  auto weight_sum = simd_inst::vmuls(reduced_weight_sum, routed_scaling_factor, v_7, MODE_ZEROING);
-  simd_inst::vsts_1st(weight_sum, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 64) + 40448)])), 0, one_mask);
-  simd_inst::mem_bar(VST_VLD);
+  auto reduced_weight_sum = cce_simd::vcadd(weight_acc, v_7, MODE_ZEROING);
+  auto weight_sum = cce_simd::vmuls(reduced_weight_sum, routed_scaling_factor, v_7, MODE_ZEROING);
+  cce_simd::vsts_1st(weight_sum, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 64) + 40448)])), 0, one_mask);
+  cce_simd::mem_bar(VST_VLD);
   for (int32_t tile = 0; tile < 16; ++tile) {
-    auto v_10 = simd_inst::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 16384)])), DINTLV_B32);
-    auto v_11 = simd_inst::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 16512)])), DINTLV_B32);
-    auto pair_max01 = simd_inst::vmax(simd_inst::vabs(v_10.v0, v_7, MODE_ZEROING), simd_inst::vabs(v_10.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    auto pair_max23 = simd_inst::vmax(simd_inst::vabs(v_11.v0, v_7, MODE_ZEROING), simd_inst::vabs(v_11.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    auto v_12 = simd_inst::vdintlv(pair_max01, pair_max23);
-    auto amax = simd_inst::vcgmax(simd_inst::vmax(v_12.v0, v_12.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto v_10 = cce_simd::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 16384)])), DINTLV_B32);
+    auto v_11 = cce_simd::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 16512)])), DINTLV_B32);
+    auto pair_max01 = cce_simd::vmax(cce_simd::vabs(v_10.v0, v_7, MODE_ZEROING), cce_simd::vabs(v_10.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto pair_max23 = cce_simd::vmax(cce_simd::vabs(v_11.v0, v_7, MODE_ZEROING), cce_simd::vabs(v_11.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto v_12 = cce_simd::vdintlv(pair_max01, pair_max23);
+    auto amax = cce_simd::vcgmax(cce_simd::vmax(v_12.v0, v_12.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
     vector_bool store_mask = asc_create_mask_b32(PAT_VL8);
-    simd_inst::vsts_norm(amax, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 8) + 38912)])), 0, store_mask);
-    auto v_13 = simd_inst::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 20480)])), DINTLV_B32);
-    auto v_14 = simd_inst::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 20608)])), DINTLV_B32);
-    auto pair_max01_1 = simd_inst::vmax(simd_inst::vabs(v_13.v0, v_7, MODE_ZEROING), simd_inst::vabs(v_13.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    auto pair_max23_1 = simd_inst::vmax(simd_inst::vabs(v_14.v0, v_7, MODE_ZEROING), simd_inst::vabs(v_14.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    auto v_15 = simd_inst::vdintlv(pair_max01_1, pair_max23_1);
-    auto amax_1 = simd_inst::vcgmax(simd_inst::vmax(v_15.v0, v_15.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vsts_norm(amax, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 8) + 38912)])), 0, store_mask);
+    auto v_13 = cce_simd::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 20480)])), DINTLV_B32);
+    auto v_14 = cce_simd::vld_x2<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 256) + 20608)])), DINTLV_B32);
+    auto pair_max01_1 = cce_simd::vmax(cce_simd::vabs(v_13.v0, v_7, MODE_ZEROING), cce_simd::vabs(v_13.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto pair_max23_1 = cce_simd::vmax(cce_simd::vabs(v_14.v0, v_7, MODE_ZEROING), cce_simd::vabs(v_14.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    auto v_15 = cce_simd::vdintlv(pair_max01_1, pair_max23_1);
+    auto amax_1 = cce_simd::vcgmax(cce_simd::vmax(v_15.v0, v_15.v1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
     vector_bool store_mask_1 = asc_create_mask_b32(PAT_VL8);
-    simd_inst::vsts_norm(amax_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 8) + 39424)])), 0, store_mask_1);
+    cce_simd::vsts_norm(amax_1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((tile * 8) + 39424)])), 0, store_mask_1);
   }
-  simd_inst::mem_bar(VST_VLD);
-  auto valid_token_vec = simd_inst::vdup<float>(valid_token_f32, v_7, MODE_ZEROING);
+  cce_simd::mem_bar(VST_VLD);
+  auto valid_token_vec = cce_simd::vdup<float>(valid_token_f32, v_7, MODE_ZEROING);
   for (int32_t scale_vector_index = 0; scale_vector_index < 2; ++scale_vector_index) {
-    auto amax_2 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(38976 - (scale_vector_index * 64))])), 0);
-    auto clamped = simd_inst::vmaxs(amax_2, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v_7, MODE_ZEROING);
-    auto quant_max_vec = simd_inst::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v_7, MODE_ZEROING);
-    scale = simd_inst::vmuls(clamped, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
+    auto amax_2 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(38976 - (scale_vector_index * 64))])), 0);
+    auto clamped = cce_simd::vmaxs(amax_2, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v_7, MODE_ZEROING);
+    auto quant_max_vec = cce_simd::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v_7, MODE_ZEROING);
+    scale = cce_simd::vmuls(clamped, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
     residual_1 = clamped;
-    simd_inst::vmula((&(residual_1)), scale, simd_inst::vdup<float>(float(-0x1.cp+8f/*-4.480000e+02*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    simd_inst::vaxpy((&(scale)), residual_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
-    inverse = simd_inst::vdiv(quant_max_vec, clamped, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(residual_1)), scale, cce_simd::vdup<float>(float(-0x1.cp+8f/*-4.480000e+02*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vaxpy((&(scale)), residual_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
+    inverse = cce_simd::vdiv(quant_max_vec, clamped, v_7, MODE_ZEROING);
     residual_inv = quant_max_vec;
-    simd_inst::vmula((&(residual_inv)), inverse, simd_inst::vneg(clamped, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    simd_inst::vmula((&(inverse)), inverse, simd_inst::vmuls(residual_inv, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vmula((&(residual_inv)), inverse, cce_simd::vneg(clamped, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vmula((&(inverse)), inverse, cce_simd::vmuls(residual_inv, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
     auto x_scale_value = scale;
     auto value_2 = inverse;
-    auto amax_3 = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39488 - (scale_vector_index * 64))])), 0);
-    auto clamped_1 = simd_inst::vmaxs(amax_3, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v_7, MODE_ZEROING);
-    auto quant_max_vec_1 = simd_inst::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v_7, MODE_ZEROING);
-    scale_1 = simd_inst::vmuls(clamped_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
+    auto amax_3 = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39488 - (scale_vector_index * 64))])), 0);
+    auto clamped_1 = cce_simd::vmaxs(amax_3, float(0x1.a36e2eb1c432dp-14f/*1.000000e-04*/), v_7, MODE_ZEROING);
+    auto quant_max_vec_1 = cce_simd::vdup<float>(float(0x1.cp+8f/*4.480000e+02*/), v_7, MODE_ZEROING);
+    scale_1 = cce_simd::vmuls(clamped_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
     residual_2 = clamped_1;
-    simd_inst::vmula((&(residual_2)), scale_1, simd_inst::vdup<float>(float(-0x1.cp+8f/*-4.480000e+02*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    simd_inst::vaxpy((&(scale_1)), residual_2, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
-    inverse_1 = simd_inst::vdiv(quant_max_vec_1, clamped_1, v_7, MODE_ZEROING);
+    cce_simd::vmula((&(residual_2)), scale_1, cce_simd::vdup<float>(float(-0x1.cp+8f/*-4.480000e+02*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vaxpy((&(scale_1)), residual_2, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING);
+    inverse_1 = cce_simd::vdiv(quant_max_vec_1, clamped_1, v_7, MODE_ZEROING);
     residual_inv_1 = quant_max_vec_1;
-    simd_inst::vmula((&(residual_inv_1)), inverse_1, simd_inst::vneg(clamped_1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
-    simd_inst::vmula((&(inverse_1)), inverse_1, simd_inst::vmuls(residual_inv_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vmula((&(residual_inv_1)), inverse_1, cce_simd::vneg(clamped_1, v_7, MODE_ZEROING), v_7, MODE_ZEROING);
+    cce_simd::vmula((&(inverse_1)), inverse_1, cce_simd::vmuls(residual_inv_1, float(0x1.2492492492492p-9f/*2.232143e-03*/), v_7, MODE_ZEROING), v_7, MODE_ZEROING);
     auto y_scale_value = scale_1;
     auto value_3 = inverse_1;
-    auto v_16 = simd_inst::vintlv(value_2, value_2);
-    auto v_17 = simd_inst::vintlv(v_16.v0, v_16.v0);
-    auto v_18 = simd_inst::vintlv(v_16.v1, v_16.v1);
-    simd_inst::vsts_norm(v_17.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39168 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_17.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39232 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_18.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39296 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_18.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39360 - (scale_vector_index * 256))])), 0, v_7);
-    auto v_19 = simd_inst::vintlv(value_3, value_3);
-    auto v_20 = simd_inst::vintlv(v_19.v0, v_19.v0);
-    auto v_21 = simd_inst::vintlv(v_19.v1, v_19.v1);
-    simd_inst::vsts_norm(v_20.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39680 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_20.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39744 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_21.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39808 - (scale_vector_index * 256))])), 0, v_7);
-    simd_inst::vsts_norm(v_21.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39872 - (scale_vector_index * 256))])), 0, v_7);
-    auto x_scale_out = simd_inst::vmul(x_scale_value, valid_token_vec, v_7, MODE_ZEROING);
-    auto y_scale_out = simd_inst::vmul(y_scale_value, valid_token_vec, v_7, MODE_ZEROING);
-    simd_inst::vsts_norm(x_scale_out, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((row * 256) + 36928) - (scale_vector_index * 64))])), 0, v_7);
-    simd_inst::vsts_norm(y_scale_out, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((row * 256) + 37056) - (scale_vector_index * 64))])), 0, v_7);
+    auto v_16 = cce_simd::vintlv(value_2, value_2);
+    auto v_17 = cce_simd::vintlv(v_16.v0, v_16.v0);
+    auto v_18 = cce_simd::vintlv(v_16.v1, v_16.v1);
+    cce_simd::vsts_norm(v_17.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39168 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_17.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39232 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_18.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39296 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_18.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39360 - (scale_vector_index * 256))])), 0, v_7);
+    auto v_19 = cce_simd::vintlv(value_3, value_3);
+    auto v_20 = cce_simd::vintlv(v_19.v0, v_19.v0);
+    auto v_21 = cce_simd::vintlv(v_19.v1, v_19.v1);
+    cce_simd::vsts_norm(v_20.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39680 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_20.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39744 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_21.v0, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39808 - (scale_vector_index * 256))])), 0, v_7);
+    cce_simd::vsts_norm(v_21.v1, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(39872 - (scale_vector_index * 256))])), 0, v_7);
+    auto x_scale_out = cce_simd::vmul(x_scale_value, valid_token_vec, v_7, MODE_ZEROING);
+    auto y_scale_out = cce_simd::vmul(y_scale_value, valid_token_vec, v_7, MODE_ZEROING);
+    cce_simd::vsts_norm(x_scale_out, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((row * 256) + 36928) - (scale_vector_index * 64))])), 0, v_7);
+    cce_simd::vsts_norm(y_scale_out, (__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[(((row * 256) + 37056) - (scale_vector_index * 64))])), 0, v_7);
   }
-  simd_inst::mem_bar(VST_VLD);
-  auto valid_token_mask = simd_inst::vcmps_gt(valid_token_vec, float(0x0p+0f/*0.000000e+00*/), v_7);
+  cce_simd::mem_bar(VST_VLD);
+  auto valid_token_mask = cce_simd::vcmps_gt(valid_token_vec, float(0x0p+0f/*0.000000e+00*/), v_7);
   for (int32_t vector_1 = 0; vector_1 < 64; ++vector_1) {
-    auto x_inv_vec = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 8) + 38912)])), 0);
-    auto y_inv_vec = simd_inst::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 8) + 39424)])), 0);
-    auto x_grad_quant_value = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 64) + 16384)])), 0);
-    auto y_grad_quant_value = simd_inst::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 64) + 20480)])), 0);
-    auto x_scaled_value = simd_inst::vmul(x_grad_quant_value, x_inv_vec, v_7, MODE_ZEROING);
-    auto y_scaled_value = simd_inst::vmul(y_grad_quant_value, y_inv_vec, v_7, MODE_ZEROING);
+    auto x_inv_vec = cce_simd::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 8) + 38912)])), 0);
+    auto y_inv_vec = cce_simd::vlds_brc_elem2datablock<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 8) + 39424)])), 0);
+    auto x_grad_quant_value = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 64) + 16384)])), 0);
+    auto y_grad_quant_value = cce_simd::vlds_norm<float>((__ubuf__ float*)(&(((__ubuf__ float*)buf_dyn_shmem)[((vector_1 * 64) + 20480)])), 0);
+    auto x_scaled_value = cce_simd::vmul(x_grad_quant_value, x_inv_vec, v_7, MODE_ZEROING);
+    auto y_scaled_value = cce_simd::vmul(y_grad_quant_value, y_inv_vec, v_7, MODE_ZEROING);
     vector_bool v_22 = asc_create_mask_b16(PAT_ALL);
-    simd_inst::vsts_pack_b32(simd_inst::vcvt<bfloat16_t>(x_grad_quant_value, v_22, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 16384)])), 0, v_22);
-    simd_inst::vsts_pack_b32(simd_inst::vcvt<bfloat16_t>(y_grad_quant_value, v_22, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 24576)])), 0, v_22);
-    auto x_scaled = simd_inst::vsel(x_scaled_value, zeros, valid_token_mask);
-    auto y_scaled = simd_inst::vsel(y_scaled_value, zeros, valid_token_mask);
+    cce_simd::vsts_pack_b32(cce_simd::vcvt<bfloat16_t>(x_grad_quant_value, v_22, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 16384)])), 0, v_22);
+    cce_simd::vsts_pack_b32(cce_simd::vcvt<bfloat16_t>(y_grad_quant_value, v_22, ROUND_R, RS_ENABLE, PART_EVEN, MODE_ZEROING), (__ubuf__ bfloat16_t*)(&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 24576)])), 0, v_22);
+    auto x_scaled = cce_simd::vsel(x_scaled_value, zeros, valid_token_mask);
+    auto y_scaled = cce_simd::vsel(y_scaled_value, zeros, valid_token_mask);
     vector_bool v_23 = asc_create_mask_b8(PAT_ALL);
-    simd_inst::vsts_pack_quarter(simd_inst::vcvt<fp8_e4_t>(x_scaled, v_23, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), (__ubuf__ float8_e4m3_t*)(&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 131072)])), 0, v_23);
-    simd_inst::vsts_pack_quarter(simd_inst::vcvt<fp8_e4_t>(y_scaled, v_23, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), (__ubuf__ float8_e4m3_t*)(&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 139264)])), 0, v_23);
+    cce_simd::vsts_pack_quarter(cce_simd::vcvt<float8_e4m3_t>(x_scaled, v_23, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), (__ubuf__ float8_e4m3_t*)(&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 131072)])), 0, v_23);
+    cce_simd::vsts_pack_quarter(cce_simd::vcvt<float8_e4m3_t>(y_scaled, v_23, ROUND_R, RS_ENABLE, PART_P0, MODE_ZEROING), (__ubuf__ float8_e4m3_t*)(&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[((((x_sf_ub_version_counter_1 & 1) * 4096) + (vector_1 * 64)) + 139264)])), 0, v_23);
   }
 }
 
-extern "C" __global__ __vector__ void swiglu_backward_kernel_asc_kernel(__gm__ float* act_x_grad, __gm__ bfloat16_t* out, __gm__ float* output_sf, __gm__ int32_t* psum_num_tokens_per_expert, __gm__ float* topk_weights, __gm__ float* weight_grad, __gm__ fp8_e4_t* x, __gm__ bfloat16_t* x_grad, __gm__ fp8_e4_t* x_grad_fp8, __gm__ float* x_sf, float clamp_value, int32_t num_expanded_tokens, int32_t out_sf_stride, float routed_scaling_factor) {
+extern "C" __global__ __vector__ void swiglu_backward_kernel_asc_kernel(__gm__ float* act_x_grad, __gm__ bfloat16_t* out, __gm__ float* output_sf, __gm__ int32_t* psum_num_tokens_per_expert, __gm__ float* topk_weights, __gm__ float* weight_grad, __gm__ float8_e4m3_t* x, __gm__ bfloat16_t* x_grad, __gm__ float8_e4m3_t* x_grad_fp8, __gm__ float* x_sf, float clamp_value, int32_t num_expanded_tokens, int32_t out_sf_stride, float routed_scaling_factor) {
   asc_init();
   __ubuf__ uint8_t *buf_dyn_shmem = (__ubuf__ uint8_t *)0;
   int32_t expert_id = 0;
@@ -247,8 +1309,8 @@ extern "C" __global__ __vector__ void swiglu_backward_kernel_asc_kernel(__gm__ f
         asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 128) + 40192)]))), (__gm__ uint8_t*)((&(x_sf[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)2048) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)2048)) + (((int64_t)w) * (int64_t)2048)) + (((int64_t)row) * (int64_t)256)) + (int64_t)128)]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
         asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[((x_sf_ub_version_counter_1 & 1) * 4096)]))), (__gm__ uint8_t*)((&(act_x_grad[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)32768) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)32768)) + (((int64_t)w) * (int64_t)32768)) + (((int64_t)row) * (int64_t)4096))]))), 1, 16384, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 16384, 16384);
         asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 128) + 39936)]))), (__gm__ uint8_t*)((&(x_sf[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)2048) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)2048)) + (((int64_t)w) * (int64_t)2048)) + (((int64_t)row) * (int64_t)256))]))), 1, 512, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 512, 512);
-        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 122880)]))), (__gm__ uint8_t*)((&(x[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192)) + (int64_t)4096)]))), 1, 4096, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 4096, 4096);
-        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 114688)]))), (__gm__ uint8_t*)((&(x[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192))]))), 1, 4096, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 4096, 4096);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 122880)]))), (__gm__ uint8_t*)((&(x[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192)) + (int64_t)4096)]))), 1, 4096, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 4096, 4096);
+        asc_copy_gm2ub_align((__ubuf__ uint8_t*)((&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 114688)]))), (__gm__ uint8_t*)((&(x[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192))]))), 1, 4096, 0, 0, 0, static_cast<asc_load_l2_cache_mode>(0), 4096, 4096);
         asc_sync_notify(PIPE_MTE2, PIPE_V, static_cast<event_t>((x_sf_ub_version_counter_1 & 1)));
         if (row == 0) {
           asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
@@ -261,8 +1323,8 @@ extern "C" __global__ __vector__ void swiglu_backward_kernel_asc_kernel(__gm__ f
         asc_sync_wait(PIPE_V, PIPE_MTE3, static_cast<event_t>((x_sf_ub_version_counter_1 & 1)));
         asc_copy_ub2gm_align((__gm__ uint8_t*)((&(weight_grad[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)8) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)8)) + (((int64_t)w) * (int64_t)8)) + ((int64_t)row))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 64) + 40448)]))), 1, 4, static_cast<asc_store_l2_cache_mode>(4), 4, 4);
         asc_copy_ub2gm_align((__gm__ uint8_t*)((&(out[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)32768) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)32768)) + (((int64_t)w) * (int64_t)32768)) + (((int64_t)row) * (int64_t)4096))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 49152)]))), 1, 8192, static_cast<asc_store_l2_cache_mode>(4), 8192, 8192);
-        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad_fp8[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 131072)]))), 1, 4096, static_cast<asc_store_l2_cache_mode>(4), 4096, 4096);
-        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad_fp8[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192)) + (int64_t)4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ fp8_e4_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 139264)]))), 1, 4096, static_cast<asc_store_l2_cache_mode>(4), 4096, 4096);
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad_fp8[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 131072)]))), 1, 4096, static_cast<asc_store_l2_cache_mode>(4), 4096, 4096);
+        asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad_fp8[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192)) + (int64_t)4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ float8_e4m3_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 139264)]))), 1, 4096, static_cast<asc_store_l2_cache_mode>(4), 4096, 4096);
         asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad[(((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192)) + (int64_t)4096)]))), (__ubuf__ uint8_t*)((&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 24576)]))), 1, 8192, static_cast<asc_store_l2_cache_mode>(4), 8192, 8192);
         asc_copy_ub2gm_align((__gm__ uint8_t*)((&(x_grad[((((min(((int64_t)((int32_t)block_idx)), ((((int64_t)num_expanded_tokens) & (int64_t)511) >> (int64_t)3)) * (int64_t)65536) + ((((int64_t)((int32_t)block_idx)) * (((int64_t)num_expanded_tokens) >> (int64_t)9)) * (int64_t)65536)) + (((int64_t)w) * (int64_t)65536)) + (((int64_t)row) * (int64_t)8192))]))), (__ubuf__ uint8_t*)((&(((__ubuf__ bfloat16_t*)buf_dyn_shmem)[(((x_sf_ub_version_counter_1 & 1) * 4096) + 16384)]))), 1, 8192, static_cast<asc_store_l2_cache_mode>(4), 8192, 8192);
         asc_sync_notify(PIPE_MTE3, PIPE_V, static_cast<event_t>((x_sf_ub_version_counter_1 & 1)));
@@ -280,3 +1342,312 @@ extern "C" __global__ __vector__ void swiglu_backward_kernel_asc_kernel(__gm__ f
   asc_sync_wait(PIPE_MTE3, PIPE_V, static_cast<event_t>(2));
 }
 
+static double cce_host_exp(double x) {
+  if (x > 700.0) x = 700.0;
+  if (x < -745.0) return 0.0;
+  const double kLn2 = 0.693147180559945309417232121458176568;
+  int k = (int)(x / kLn2 + (x >= 0.0 ? 0.5 : -0.5));
+  double r = x - (double)k * kLn2;
+  double term = 1.0, sum = 1.0;
+  for (int i = 1; i < 24; ++i) { term *= r / (double)i; sum += term; }
+  if (k > 0) for (int i = 0; i < k; ++i) sum *= 2.0;
+  else for (int i = 0; i < -k; ++i) sum *= 0.5;
+  return sum;
+}
+static double cce_pow2i(int k) {
+  double r = 1.0;
+  if (k > 0) for (int i = 0; i < k; ++i) r *= 2.0;
+  else for (int i = 0; i < -k; ++i) r *= 0.5;
+  return r;
+}
+static double cce_fp8_decode(uint8_t b) {
+  const int sign = (b >> 7) & 1;
+  const int exp = (b >> 3) & 15;
+  const int mant = b & 7;
+  double v;
+  if (exp == 0) v = (double)mant * cce_pow2i(-9);
+  else v = (double)(8 + mant) * cce_pow2i(exp - 10);
+  return sign ? -v : v;
+}
+static uint8_t cce_fp8_encode_rne(float xf) {
+  union { uint32_t u; float f; } sgncvt;
+  sgncvt.f = xf;
+  const int sign = (sgncvt.u >> 31) & 1;
+  double ax = sign ? -(double)xf : (double)xf;
+  if (ax > 448.0) ax = 448.0;
+  int best = 0;
+  double best_err = 1e300;
+  for (int m = 0; m <= 126; ++m) {
+    const double v = cce_fp8_decode((uint8_t)m);
+    double err = ax - v;
+    if (err < 0.0) err = -err;
+    const bool closer = err < best_err - 1e-12;
+    const bool tie_even = (err <= best_err + 1e-12 && err >= best_err - 1e-12 && (best & 1) && !(m & 1));
+    if (closer || tie_even) { best = m; best_err = err; }
+  }
+  return (uint8_t)((sign << 7) | best);
+}
+static float cce_bf16_decode(uint16_t b) {
+  union { uint32_t u; float f; } cvt;
+  cvt.u = ((uint32_t)b) << 16;
+  return cvt.f;
+}
+static uint16_t cce_bf16_encode_rne(float f) {
+  union { uint32_t u; float f; } cvt;
+  cvt.f = f;
+  uint32_t u = cvt.u;
+  const uint32_t lsb = (u >> 16) & 1u;
+  u += 0x7FFFu + lsb;
+  return (uint16_t)(u >> 16);
+}
+
+int main(void) {
+  constexpr int32_t kDeviceId = 0;
+  constexpr int32_t kNumTokens = 16;
+  constexpr int32_t kHidden = 4096;
+  constexpr int32_t kGroup = 32;
+  constexpr int32_t kSfCols = kHidden / kGroup;
+  constexpr int32_t kNumExperts = 8;
+  constexpr int32_t kBlocks = 64;
+  constexpr int32_t kValidTokens = 12;
+  constexpr float kClamp = 0.5f;
+  constexpr float kScale = 2.5f;
+  constexpr int64_t kXElems = (int64_t)kNumTokens * kHidden * 2;
+  constexpr int64_t kGradElems = (int64_t)kNumTokens * kHidden;
+  constexpr int64_t kSfElems = (int64_t)kNumTokens * kSfCols * 2;
+  constexpr size_t kBytesX = (size_t)kXElems;
+  constexpr size_t kBytesGrad = (size_t)kGradElems * sizeof(float);
+  constexpr size_t kBytesSf = (size_t)kSfElems * sizeof(float);
+  constexpr size_t kBytesBf16Grad = (size_t)kXElems * sizeof(uint16_t);
+  constexpr size_t kBytesOut = (size_t)kGradElems * sizeof(uint16_t);
+  constexpr size_t kBytesWeights = (size_t)kNumTokens * sizeof(float);
+  constexpr size_t kBytesPsum = (size_t)kNumExperts * sizeof(int32_t);
+  constexpr uint16_t kSentinelBf16 = 0xABCDu;
+
+  aclInit(nullptr);
+  aclrtSetDevice(kDeviceId);
+  aclrtContext context = nullptr;
+  aclrtCreateContext(&context, kDeviceId);
+  aclrtStream stream = nullptr;
+  aclrtCreateStream(&stream);
+
+  uint8_t* h_x = nullptr; float* h_go = nullptr; float* h_xsf = nullptr;
+  float* h_tw = nullptr; int32_t* h_psum = nullptr;
+  uint16_t* h_out = nullptr; uint16_t* h_xg = nullptr; uint8_t* h_xg8 = nullptr;
+  float* h_out_sf = nullptr; float* h_wg = nullptr;
+  float* h_out_want = nullptr; float* h_xg_want = nullptr;
+  float* h_sf_want = nullptr; float* h_wg_want = nullptr;
+  aclrtMallocHost((void**)&h_x, kBytesX);
+  aclrtMallocHost((void**)&h_go, kBytesGrad);
+  aclrtMallocHost((void**)&h_xsf, kBytesSf);
+  aclrtMallocHost((void**)&h_tw, kBytesWeights);
+  aclrtMallocHost((void**)&h_psum, kBytesPsum);
+  aclrtMallocHost((void**)&h_out, kBytesOut);
+  aclrtMallocHost((void**)&h_xg, kBytesBf16Grad);
+  aclrtMallocHost((void**)&h_xg8, kBytesX);
+  aclrtMallocHost((void**)&h_out_sf, kBytesSf);
+  aclrtMallocHost((void**)&h_wg, kBytesWeights);
+  aclrtMallocHost((void**)&h_out_want, kBytesGrad);
+  aclrtMallocHost((void**)&h_xg_want, kBytesX * sizeof(float));
+  aclrtMallocHost((void**)&h_sf_want, kBytesSf);
+  aclrtMallocHost((void**)&h_wg_want, kBytesWeights);
+
+  for (int32_t e = 0; e < kNumExperts; ++e) h_psum[e] = kValidTokens;
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    h_tw[t] = (float)(((t * 7) % 9) + 1) * 0.125f;
+    h_wg[t] = 0.0f; h_wg_want[t] = 0.0f;
+    for (int32_t j = 0; j < kHidden; ++j) {
+      h_go[(int64_t)t * kHidden + j] = (float)(((t * 11 + j * 7) % 19) - 9) * 0.0625f;
+      h_out[(int64_t)t * kHidden + j] = kSentinelBf16;
+      h_xg_want[((int64_t)t * kHidden * 2) + j] = 0.0f;
+      h_xg_want[((int64_t)t * kHidden * 2) + kHidden + j] = 0.0f;
+    }
+  }
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    for (int32_t g = 0; g < kSfCols; ++g) {
+      const int64_t sfx = (int64_t)t * kSfCols * 2 + g;
+      const int64_t sfy = (int64_t)t * kSfCols * 2 + kSfCols + g;
+      h_xsf[sfx] = 0.25f;
+      h_xsf[sfy] = 0.5f;
+      h_out_sf[sfx] = -12345.0f;
+      h_out_sf[sfy] = -12345.0f;
+    }
+  }
+  for (int64_t i = 0; i < kXElems; ++i) {
+    const float v = (float)(((i * 17 + 3) % 1009) - 504) * 0.015625f;
+    h_x[i] = cce_fp8_encode_rne(v);
+    h_xg8[i] = 0xABu;
+  }
+
+  const int64_t total_sf_want = kSfElems;
+  for (int64_t i = 0; i < total_sf_want; ++i) h_sf_want[i] = 0.0f;
+  for (int64_t i = 0; i < kXElems; ++i) h_xg[i] = kSentinelBf16;
+
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    const bool valid = (t < kValidTokens);
+    const float tw = valid ? h_tw[t] : 0.0f;
+    const float eff = tw * kScale;
+    float xg_save[4096], yg_save[4096];
+    double wsum = 0.0;
+    for (int32_t j = 0; j < kHidden; ++j) {
+      const int32_t g = j / kGroup;
+      const int64_t idx_x = (int64_t)t * kHidden * 2 + j;
+      const int64_t idx_y = idx_x + kHidden;
+      const float xv = (float)(cce_fp8_decode(h_x[idx_x]) * (double)h_xsf[(int64_t)t * kSfCols * 2 + g]);
+      const float yv = (float)(cce_fp8_decode(h_x[idx_y]) * (double)h_xsf[(int64_t)t * kSfCols * 2 + kSfCols + g]);
+      const float grad = h_go[(int64_t)t * kHidden + j];
+      const bool cx = xv > kClamp;
+      const bool cy = (yv > kClamp) || (yv < -kClamp);
+      const float xcomp = xv > kClamp ? kClamp : xv;
+      float ycomp = yv;
+      if (ycomp > kClamp) ycomp = kClamp;
+      if (ycomp < -kClamp) ycomp = -kClamp;
+      const double denom = 1.0 + cce_host_exp(-(double)xcomp);
+      const double sig = 1.0 / denom;
+      const double act = ((double)xcomp / denom) * (double)ycomp;
+      const double grad_ws = (double)grad * (double)eff * sig;
+      const double inner = 1.0 + (double)xcomp * (1.0 - sig);
+      double xg = grad_ws * (double)ycomp * inner;
+      double yg = grad_ws * (double)xcomp;
+      if (cx) xg = 0.0;
+      if (cy) yg = 0.0;
+      if (!valid) { xg = 0.0; yg = 0.0; }
+      xg_save[j] = (float)xg;
+      yg_save[j] = (float)yg;
+      h_xg_want[((int64_t)t * kHidden * 2) + j] = (float)xg;
+      h_xg_want[(int64_t)t * kHidden * 2 + kHidden + j] = (float)yg;
+      h_out_want[(int64_t)t * kHidden + j] = (float)(act * (double)eff) * (valid ? 1.0f : 0.0f);
+      if (valid) wsum += (double)grad * act;
+    }
+    h_wg_want[t] = valid ? (float)(wsum * (double)kScale) : 0.0f;
+    if (!valid) continue;
+    for (int32_t g = 0; g < kSfCols; ++g) {
+      const int32_t base = g * kGroup;
+      float amax_x = 0.0f, amax_y = 0.0f;
+      for (int32_t j = 0; j < kGroup; ++j) {
+        float ax = xg_save[base + j]; if (ax < 0.0f) ax = -ax; if (ax > amax_x) amax_x = ax;
+        float ay = yg_save[base + j]; if (ay < 0.0f) ay = -ay; if (ay > amax_y) amax_y = ay;
+      }
+      const float clx = amax_x < 1e-4f ? 1e-4f : amax_x;
+      const float cly = amax_y < 1e-4f ? 1e-4f : amax_y;
+      const float sfx = clx / 448.0f;
+      const float sfy = cly / 448.0f;
+      const float invx = 448.0f / clx;
+      const float invy = 448.0f / cly;
+      h_sf_want[(int64_t)t * kSfCols * 2 + g] = sfx;
+      h_sf_want[(int64_t)t * kSfCols * 2 + kSfCols + g] = sfy;
+      for (int32_t j = 0; j < kGroup; ++j) {
+        h_xg8[(int64_t)t * kHidden * 2 + base + j] = cce_fp8_encode_rne(xg_save[base + j] * invx);
+        h_xg8[(int64_t)t * kHidden * 2 + kHidden + base + j] = cce_fp8_encode_rne(yg_save[base + j] * invy);
+      }
+    }
+  }
+  // Padding x_grad_fp8 and sf must be zero (kernel masks valid tokens).
+  for (int32_t t = kValidTokens; t < kNumTokens; ++t) {
+    for (int32_t j = 0; j < kHidden * 2; ++j) h_xg8[(int64_t)t * kHidden * 2 + j] = 0;
+    for (int32_t g = 0; g < kSfCols * 2; ++g) h_sf_want[(int64_t)t * kSfCols * 2 + g] = 0.0f;
+  }
+  // x_grad_want stores float values in bf16-sized array? We allocated float, saved as floats earlier; recast via expected bf16 compare using float array.
+
+  void* d_x = nullptr; void* d_go = nullptr; void* d_xsf = nullptr; void* d_tw = nullptr; void* d_psum = nullptr;
+  void* d_out = nullptr; void* d_xg = nullptr; void* d_xg8 = nullptr; void* d_sf = nullptr; void* d_wg = nullptr;
+  aclrtMalloc(&d_x, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_go, kBytesGrad, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_xsf, kBytesSf, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_tw, kBytesWeights, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_psum, kBytesPsum, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_out, kBytesOut, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_xg, kBytesBf16Grad, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_xg8, kBytesX, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_sf, kBytesSf, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMalloc(&d_wg, kBytesWeights, ACL_MEM_MALLOC_HUGE_FIRST);
+  aclrtMemcpy(d_x, kBytesX, h_x, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_go, kBytesGrad, h_go, kBytesGrad, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_xsf, kBytesSf, h_xsf, kBytesSf, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_tw, kBytesWeights, h_tw, kBytesWeights, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_psum, kBytesPsum, h_psum, kBytesPsum, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_out, kBytesOut, h_out, kBytesOut, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_xg, kBytesBf16Grad, h_xg, kBytesBf16Grad, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_xg8, kBytesX, h_xg8, kBytesX, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_sf, kBytesSf, h_out_sf, kBytesSf, ACL_MEMCPY_HOST_TO_DEVICE);
+  aclrtMemcpy(d_wg, kBytesWeights, h_wg, kBytesWeights, ACL_MEMCPY_HOST_TO_DEVICE);
+
+  swiglu_backward_kernel_asc_kernel<<<kBlocks, nullptr, stream>>>(
+      (float*)d_go, (bfloat16_t*)d_out, (float*)d_sf, (int32_t*)d_psum,
+      (float*)d_tw, (float*)d_wg, (float8_e4m3_t*)d_x, (bfloat16_t*)d_xg,
+      (float8_e4m3_t*)d_xg8, (float*)d_xsf, kClamp, kNumTokens, kSfCols * 2, kScale);
+
+  aclrtSynchronizeStream(stream);
+  aclrtMemcpy(h_out, kBytesOut, d_out, kBytesOut, ACL_MEMCPY_DEVICE_TO_HOST);
+  aclrtMemcpy(h_xg, kBytesBf16Grad, d_xg, kBytesBf16Grad, ACL_MEMCPY_DEVICE_TO_HOST);
+  aclrtMemcpy(h_xg8, kBytesX, d_xg8, kBytesX, ACL_MEMCPY_DEVICE_TO_HOST);
+  aclrtMemcpy(h_out_sf, kBytesSf, d_sf, kBytesSf, ACL_MEMCPY_DEVICE_TO_HOST);
+  aclrtMemcpy(h_wg, kBytesWeights, d_wg, kBytesWeights, ACL_MEMCPY_DEVICE_TO_HOST);
+
+  int mismatches = 0, unwritten = 0;
+  double max_abs = 0.0;
+  for (int64_t i = 0; i < kGradElems; ++i) {
+    const float got = cce_bf16_decode(h_out[i]);
+    const float want = h_out_want[i];
+    if (h_out[i] == kSentinelBf16) ++unwritten;
+    double d = (double)got - (double)want; if (d < 0) d = -d;
+    if (d > max_abs) max_abs = d;
+    if (d > 1e-2 * (1.0 + (want < 0 ? -want : want))) {
+      if (mismatches < 8) printf("out[%lld]: got %.9g expected %.9g\n", (long long)i, got, want);
+      ++mismatches;
+    }
+  }
+  for (int64_t i = 0; i < kXElems; ++i) {
+    const int32_t t = (int32_t)(i / (kHidden * 2));
+    const int32_t rem = (int32_t)(i % (kHidden * 2));
+    const int32_t j = rem < kHidden ? rem : (rem - kHidden);
+    const int32_t half = rem < kHidden ? 0 : 1;
+    const float got_bf = cce_bf16_decode(h_xg[i]);
+    const float want = h_xg_want[i];
+    if (h_xg[i] == kSentinelBf16) ++unwritten;
+    double d = (double)got_bf - (double)want; if (d < 0) d = -d;
+    if (d > max_abs) max_abs = d;
+    if (d > 1e-2 * (1.0 + (want < 0 ? -want : want))) {
+      if (mismatches < 8) printf("x_grad[%lld]: got %.9g expected %.9g\n", (long long)i, got_bf, want);
+      ++mismatches;
+    }
+    const int64_t sfidx = (int64_t)t * kSfCols * 2 + (half ? kSfCols : 0) + j / kGroup;
+    const float sf = h_out_sf[sfidx];
+    const float deq = (float)(cce_fp8_decode(h_xg8[i]) * (double)sf);
+    double dq = (double)deq - (double)want; if (dq < 0) dq = -dq;
+    if (dq > 0.08 * (want < 0 ? -want : want) + 0.02) {
+      if (mismatches < 8) printf("x_grad_fp8[%lld]: deq %.9g expected %.9g (byte 0x%02x sf %.9g)\n",
+                                 (long long)i, deq, want, h_xg8[i], sf);
+      ++mismatches;
+    }
+  }
+  for (int64_t i = 0; i < kSfElems; ++i) {
+    const float got = h_out_sf[i], want = h_sf_want[i];
+    if (got == -12345.0f) ++unwritten;
+    double d = (double)got - (double)want; if (d < 0) d = -d;
+    if (d > max_abs) max_abs = d;
+    if (d > 1e-4 * (1.0 + (want < 0 ? -want : want))) {
+      if (mismatches < 8) printf("output_sf[%lld]: got %.9g expected %.9g\n", (long long)i, got, want);
+      ++mismatches;
+    }
+  }
+  for (int32_t t = 0; t < kNumTokens; ++t) {
+    double d = (double)h_wg[t] - (double)h_wg_want[t]; if (d < 0) d = -d;
+    if (d > max_abs) max_abs = d;
+    if (d > 1e-3 * (1.0 + (h_wg_want[t] < 0 ? -h_wg_want[t] : h_wg_want[t]))) {
+      if (mismatches < 8) printf("weight_grad[%d]: got %.9g expected %.9g\n", t, h_wg[t], h_wg_want[t]);
+      ++mismatches;
+    }
+  }
+  const bool ok = (mismatches == 0) && (unwritten == 0);
+  printf("swiglu_backward: tokens=%d valid=%d hidden=%d experts=%d  mismatches=%d unwritten=%d max_abs=%.3g  %s\n",
+         kNumTokens, kValidTokens, kHidden, kNumExperts, mismatches, unwritten, max_abs, ok ? "PASS" : "FAIL");
+
+  aclrtFree(d_x); aclrtFree(d_go); aclrtFree(d_xsf); aclrtFree(d_tw); aclrtFree(d_psum);
+  aclrtFree(d_out); aclrtFree(d_xg); aclrtFree(d_xg8); aclrtFree(d_sf); aclrtFree(d_wg);
+  aclrtFreeHost(h_x); aclrtFreeHost(h_go); aclrtFreeHost(h_xsf); aclrtFreeHost(h_tw); aclrtFreeHost(h_psum);
+  aclrtFreeHost(h_out); aclrtFreeHost(h_xg); aclrtFreeHost(h_xg8); aclrtFreeHost(h_out_sf); aclrtFreeHost(h_wg);
+  aclrtFreeHost(h_out_want); aclrtFreeHost(h_xg_want); aclrtFreeHost(h_sf_want); aclrtFreeHost(h_wg_want);
+  aclrtDestroyStream(stream); aclrtDestroyContext(context); aclrtResetDevice(kDeviceId); aclFinalize();
+  return ok ? 0 : 1;
+}
